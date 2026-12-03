@@ -635,15 +635,31 @@ export const InteractiveAuditWidget: React.FC<InteractiveAuditWidgetProps> = ({
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="text-xs sm:text-sm font-semibold text-slate-900">
-                              {item.title}
+                              {item.title ||
+                                item.label ||
+                                (item.docType
+                                  ? item.docType
+                                      .replace(/_/g, ' ')
+                                      .replace(/\b\w/g, (c) => c.toUpperCase())
+                                  : `Document #${idx + 1}`)}
                             </p>
-                            {(item.subtitle || item.description) && (
-                              <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                                {item.subtitle || item.description}
-                              </p>
-                            )}
+                            <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                              {item.subtitle ||
+                                item.description ||
+                                item.aiNotes ||
+                                (item.hospitalName
+                                  ? `Detected hospital: ${item.hospitalName}`
+                                  : item.required === false
+                                  ? 'Optional supporting document'
+                                  : 'Mandatory insurer checklist document')}
+                            </p>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
+                            {item.required === false && (
+                              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                Optional
+                              </span>
+                            )}
                             {onSelectUploadDocType && !isPassed && !isProcessing && item.docType && (
                               <button
                                 type="button"

@@ -146,13 +146,17 @@ export interface ClaimAuditSummaryDto {
 export interface ClaimChecklistItemDto {
   id?: string;
   code?: string;
-  title: string;
+  title?: string;
+  label?: string;
+  required?: boolean;
   subtitle?: string;
   description?: string;
   docType?: string;
   status: 'PASSED' | 'ACTION_REQUIRED' | 'PROCESSING' | 'MISSING' | string;
   missingKeywords?: string[];
   aiMissingItems?: string[];
+  aiNotes?: string | null;
+  hospitalName?: string | null;
   irdaiTip?: string;
 }
 

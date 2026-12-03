@@ -41,7 +41,9 @@ async function callGeminiJson<T>(
   fetchImpl: typeof fetch = fetch,
   timeoutMs = 15_000
 ): Promise<{ data: T; tokenMap: Record<string, string>; maskedCount: number } | null> {
-  if (!env.GEMINI_API_KEY) {
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  const model = env.GEMINI_MODEL.trim();
+  if (!apiKey || !model) {
     return null;
   }
   const isLiveFetch = fetchImpl === fetch;
@@ -53,8 +55,8 @@ async function callGeminiJson<T>(
   const prompt = buildUntrustedOcrPrompt(maskedText, instruction);
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    env.GEMINI_MODEL
-  )}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   let res: Response;
   try {
@@ -81,7 +83,14 @@ async function callGeminiJson<T>(
     if (isLiveFetch && (res.status === 404 || res.status === 429 || res.status >= 500)) {
       geminiCooldownUntil = Date.now() + GEMINI_CIRCUIT_COOLDOWN_MS;
     }
-    throw new Error(`Gemini API HTTP ${res.status}`);
+    let reason = "";
+    try {
+      const errJson = (await res.json()) as { error?: { message?: string } };
+      reason = errJson?.error?.message?.slice(0, 160) ?? "";
+    } catch {
+      reason = "";
+    }
+    throw new Error(`Gemini API HTTP ${res.status}${reason ? `: ${reason}` : ""}`);
   }
 
   if (isLiveFetch) {

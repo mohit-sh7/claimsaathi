@@ -161,17 +161,21 @@ irdaiRouter.post("/grievance-draft", async (req, res, next) => {
     const draft = buildDeterministicGrievanceDraft(body);
 
     if (body.enhanceWithAi) {
-      const aiResult = await callGeminiWithMaskedText(
-        draft.letterText,
-        "Polish this IRDAI grievance letter to be crisp, polite, and legally accurate under IRDAI Master Circular 2024 without changing any rupee amounts or percentages."
-      );
-      if (aiResult) {
-        res.json({
-          ...draft,
-          letterText: aiResult.output,
-          mode: "gemini-polished",
-        });
-        return;
+      try {
+        const aiResult = await callGeminiWithMaskedText(
+          draft.letterText,
+          "Polish this IRDAI grievance letter to be crisp, polite, and legally accurate under IRDAI Master Circular 2024 without changing any rupee amounts or percentages."
+        );
+        if (aiResult) {
+          res.json({
+            ...draft,
+            letterText: aiResult.output,
+            mode: "gemini-polished",
+          });
+          return;
+        }
+      } catch {
+        // Fall through cleanly to deterministic draft when Gemini is unavailable
       }
     }
 

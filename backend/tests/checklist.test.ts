@@ -64,10 +64,13 @@ test("computeLiveClaimChecklist calculates readinessPct and maps PASSED, ACTION_
   assert.equal(result.requiredTotal, 2);
   assert.equal(result.requiredPassed, 1);
   assert.equal(result.readinessPct, 50);
+  assert.equal(result.items[0].title, "Discharge Summary");
+  assert.equal(result.items[0].label, "Discharge Summary");
   assert.equal(result.items[0].status, "PASSED");
   assert.equal(result.items[1].status, "ACTION_REQUIRED");
   assert.equal(result.items[1].signatureStatus, CheckStatus.missing);
   assert.deepEqual(result.items[1].missingKeywords, ["room"]);
+  assert.equal(result.items[2].title, "Diagnostic & Lab Reports");
   assert.equal(result.items[2].status, "MISSING");
 });
 

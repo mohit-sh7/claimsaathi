@@ -452,7 +452,12 @@ export const LiveAuditResultsPanel: React.FC<LiveAuditResultsPanelProps> = ({
                 transition={{ duration: 0.22 }}
                 className="rounded-lg bg-white border border-emerald-200/80 p-2.5 space-y-1.5 text-xs text-slate-800"
               >
-                <p className="leading-relaxed">{qaResponse.answer}</p>
+                <p className="leading-relaxed whitespace-pre-line">
+                  {qaResponse.answer
+                    .replace(/^#{1,6}\s*/gm, '')
+                    .replace(/\*\*(.*?)\*\*/g, '$1')
+                    .replace(/^\*\s+/gm, '• ')}
+                </p>
                 <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500 pt-1 border-t border-slate-100">
                   {typeof qaResponse.maskedPiiCount === 'number' && (
                     <span>{qaResponse.maskedPiiCount} PII fields masked</span>

@@ -14,6 +14,7 @@ export const checklistsRouter = Router();
 
 export interface LiveChecklistItem {
   docType: string;
+  title: string;
   label: string;
   required: boolean;
   order: number;
@@ -60,6 +61,7 @@ export function computeLiveClaimChecklist(
     if (!doc) {
       items.push({
         docType: rule.docType,
+        title: rule.label,
         label: rule.label,
         required: rule.required,
         order: rule.order,
@@ -102,6 +104,7 @@ export function computeLiveClaimChecklist(
 
     items.push({
       docType: rule.docType,
+      title: rule.label,
       label: rule.label,
       required: rule.required,
       order: rule.order,

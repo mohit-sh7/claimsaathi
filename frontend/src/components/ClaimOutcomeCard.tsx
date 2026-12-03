@@ -158,7 +158,7 @@ export const ClaimOutcomeCard: React.FC<ClaimOutcomeCardProps> = ({
                   className="flex items-start justify-between gap-2 text-[11px] bg-white rounded-lg px-2.5 py-1.5 border border-slate-200/70"
                 >
                   <div className="min-w-0">
-                    <p className="font-semibold text-slate-800 truncate">
+                    <p className="font-semibold text-slate-800 capitalize leading-snug">
                       {item.factor.replace(/_/g, ' ')}
                     </p>
                     <p className="text-slate-500 leading-snug">{item.reason}</p>

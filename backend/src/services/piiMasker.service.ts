@@ -98,7 +98,9 @@ export async function callGeminiWithMaskedText(
   rawOcrText: string,
   taskInstruction: string
 ): Promise<{ output: string; maskedCount: number } | null> {
-  if (!env.GEMINI_API_KEY) {
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  const model = env.GEMINI_MODEL.trim();
+  if (!apiKey || !model) {
     return null;
   }
 
@@ -106,8 +108,8 @@ export async function callGeminiWithMaskedText(
   const prompt = buildUntrustedOcrPrompt(maskedText, taskInstruction);
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    env.GEMINI_MODEL
-  )}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const res = await fetch(url, {
     method: "POST",
@@ -120,7 +122,14 @@ export async function callGeminiWithMaskedText(
   });
 
   if (!res.ok) {
-    throw new Error(`Gemini API failed with HTTP ${res.status}`);
+    let reason = "";
+    try {
+      const errJson = (await res.json()) as { error?: { message?: string } };
+      reason = errJson?.error?.message?.slice(0, 160) ?? "";
+    } catch {
+      reason = "";
+    }
+    throw new Error(`Gemini API failed with HTTP ${res.status}${reason ? `: ${reason}` : ""}`);
   }
 
   const json = (await res.json()) as {

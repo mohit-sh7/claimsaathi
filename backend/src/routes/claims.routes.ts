@@ -4,6 +4,7 @@ import { Router } from "express";
 import { ClaimStatus, ClaimType, OcrStatus, UserRole } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
+import { logger } from "../config/logger";
 import { requireAuth } from "../middleware/auth";
 import { HttpError } from "../middleware/errorHandler";
 import { documentUpload } from "../middleware/upload";
@@ -634,6 +635,55 @@ claimsRouter.get("/claims/:claimId/packet", async (req, res, next) => {
   }
 });
 
+function formatRupeesFromPaise(paise: number | null | undefined): string {
+  const rupees = Math.round(Number(paise ?? 0) / 100);
+  return `₹${rupees.toLocaleString("en-IN")}`;
+}
+
+export function buildDeterministicClaimQaAnswer(input: {
+  question: string;
+  insurerCode: string;
+  claimType: string;
+  acceptancePct: number | null | undefined;
+  readinessPct: number;
+  missingRequiredLabels: string[];
+  actionRequiredLabels: string[];
+  aiMissingItems: string[];
+  nonPayableCutPaise: number;
+  roomAndCopayCutPaise: number;
+  estimatedPayablePaise: number;
+  hasPlaceholderWarning: boolean;
+  grievanceSummary?: string | null;
+}): string {
+  const steps: string[] = [];
+  if (input.missingRequiredLabels.length > 0) {
+    steps.push(`Upload the ${input.missingRequiredLabels.length} missing required document(s): ${input.missingRequiredLabels.join(", ")}.`);
+  }
+  if (input.actionRequiredLabels.length > 0) {
+    steps.push(`Resolve flagged review items on: ${input.actionRequiredLabels.join(", ")}.`);
+  }
+  if (input.hasPlaceholderWarning) {
+    steps.push("Replace any placeholder/sample signature text with a signed & stamped hospital copy.");
+  }
+  if (input.aiMissingItems.length > 0) {
+    steps.push(`Verify missing details highlighted by audit: ${input.aiMissingItems.slice(0, 4).join("; ")}.`);
+  }
+  if (input.nonPayableCutPaise > 0) {
+    steps.push(`Review IRDAI Annexure I non-payable deductions (${formatRupeesFromPaise(input.nonPayableCutPaise)}) and remove or clarify any misclassified consumables.`);
+  }
+  if (input.roomAndCopayCutPaise > 0) {
+    steps.push(`Check room-rent / co-pay deductions (${formatRupeesFromPaise(input.roomAndCopayCutPaise)}) against your policy sub-limit.`);
+  }
+  if (steps.length === 0) {
+    steps.push("All required documents look consistent — click Confirm Flagged Details and download the Claim Packet PDF for submission.");
+  }
+
+  const readinessLine = `${input.insurerCode.replace(/_/g, " ")} (${input.claimType}): ${input.readinessPct}% checklist readiness, ${input.acceptancePct ?? 0}% estimated acceptance (capped at 99%), estimated payable ${formatRupeesFromPaise(input.estimatedPayablePaise)}.`;
+  const numbered = steps.map((s, i) => `${i + 1}. ${s}`).join("\n");
+  const extra = input.grievanceSummary ? `\n\nAudit Note: ${input.grievanceSummary}` : "";
+  return `${readinessLine}\n\nRecommended next steps:\n${numbered}${extra}`;
+}
+
 /**
  * Stage 3: Optional policy/claim Q&A with PII masking before any Gemini call
  */
@@ -642,15 +692,23 @@ claimsRouter.post("/claims/:claimId/qa", async (req, res, next) => {
     const claim = await assertClaimAccess(req.params.claimId, req.user!.userId, req.user!.role);
     const { question } = z.object({ question: z.string().min(3).max(500) }).parse(req.body);
 
-    const [audit, docs] = await Promise.all([
+    const [audit, docs, checklist] = await Promise.all([
       prisma.claimAudit.findFirst({
         where: { claimId: claim.id },
         orderBy: { createdAt: "desc" },
       }),
       prisma.claimDocument.findMany({
         where: { claimId: claim.id },
-        include: { checks: { where: { checkKey: "signature" } } },
+        include: { checks: true },
         orderBy: { createdAt: "asc" },
+      }),
+      prisma.insurerChecklist.findUnique({
+        where: {
+          insurerCode_claimType: {
+            insurerCode: claim.insurerCode,
+            claimType: claim.claimType,
+          },
+        },
       }),
     ]);
 
@@ -661,13 +719,14 @@ claimsRouter.post("/claims/:claimId/qa", async (req, res, next) => {
           aiMissingItems?: string[];
           rejectionReason?: string;
         };
+        const sigCheck = d.checks.find((c) => c.checkKey === "signature");
         const missingList =
           Array.isArray(ext.aiMissingItems) && ext.aiMissingItems.length > 0
             ? `, missing=[${ext.aiMissingItems.join("; ")}]`
             : "";
         const hospPart = ext.hospitalName ? `, hospital="${ext.hospitalName}"` : "";
         const rejectPart = ext.rejectionReason ? `, reason="${ext.rejectionReason}"` : "";
-        return `${d.docType}(ocr=${d.ocrStatus}, sig=${d.checks[0]?.status ?? "unknown"}${hospPart}${missingList}${d.errorCode ? `, err=${d.errorCode}` : ""}${rejectPart})`;
+        return `${d.docType}(ocr=${d.ocrStatus}, sig=${sigCheck?.status ?? "unknown"}${hospPart}${missingList}${d.errorCode ? `, err=${d.errorCode}` : ""}${rejectPart})`;
       })
       .join("; ");
 
@@ -675,15 +734,55 @@ claimsRouter.post("/claims/:claimId/qa", async (req, res, next) => {
       ? audit.waitingPeriodAlertsJson.length
       : 0;
     const acceptance = await getClaimAcceptanceEvaluation(claim.id, waitingAlertsCount);
+    const requiredDocs = (checklist?.requiredDocsJson as unknown as ChecklistDocRule[]) ?? [];
+    const live = computeLiveClaimChecklist(requiredDocs, docs);
 
     const summaryContext = `Claim ${claim.id} (${claim.insurerCode} ${claim.claimType}), status=${claim.status}, acceptancePossibilityPct=${acceptance?.acceptancePossibilityPct ?? "unknown"}% (max 99%), band=${acceptance?.band ?? "unknown"}, hospital=${claim.hospitalName ?? "unknown"}, diagnosis=${claim.diagnosis ?? "unknown"}, documents=[${docSummaries || "none"}], summary=${audit?.grievanceSummary ?? "none"}`;
-    const geminiReply = await callGeminiWithMaskedText(summaryContext, question);
+
+    let geminiReply: { output: string; maskedCount: number } | null = null;
+    try {
+      geminiReply = await callGeminiWithMaskedText(summaryContext, question);
+    } catch (err) {
+      logger.warn(
+        { claimId: claim.id, err: err instanceof Error ? err.message : String(err) },
+        "qa_gemini_fallback"
+      );
+    }
 
     if (!geminiReply) {
+      const missingRequiredLabels = live.items
+        .filter((i) => i.required && i.status === "MISSING")
+        .map((i) => i.label);
+      const actionRequiredLabels = live.items
+        .filter((i) => i.status === "ACTION_REQUIRED")
+        .map((i) => i.label);
+      const aiMissingItems = Array.from(
+        new Set(docs.flatMap((d) => {
+          const ext = (d.extractedJson ?? {}) as { aiMissingItems?: string[] };
+          return Array.isArray(ext.aiMissingItems) ? ext.aiMissingItems : [];
+        }))
+      );
+      const hasPlaceholderWarning = docs.some((d) =>
+        d.checks.some((c) => c.checkKey === "placeholders")
+      );
+
       res.json({
-        answer:
-          audit?.grievanceSummary ??
-          "Gemini API key is not configured. Review your deterministic audit breakdown above.",
+        answer: buildDeterministicClaimQaAnswer({
+          question,
+          insurerCode: claim.insurerCode,
+          claimType: claim.claimType,
+          acceptancePct: acceptance?.acceptancePossibilityPct ?? live.acceptancePossibilityPct,
+          readinessPct: live.readinessPct,
+          missingRequiredLabels,
+          actionRequiredLabels,
+          aiMissingItems,
+          nonPayableCutPaise: Number(audit?.nonPayableDeductionPaise ?? 0),
+          roomAndCopayCutPaise:
+            Number(audit?.roomRentDeductionPaise ?? 0) + Number(audit?.copayDeductionPaise ?? 0),
+          estimatedPayablePaise: Number(audit?.estimatedPayablePaise ?? 0),
+          hasPlaceholderWarning,
+          grievanceSummary: audit?.grievanceSummary,
+        }),
         maskedPiiCount: 0,
         mode: "deterministic-fallback",
       });
