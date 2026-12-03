@@ -237,6 +237,55 @@ function findNearbySignatureLabel(
   return null;
 }
 
+function findExpectedSignatureRegionFromLines(
+  ocr: OcrResponse,
+  targetPages: number[],
+  pageSizes: PageSize[]
+): ExpectedRegion | null {
+  const sizeMap = new Map(pageSizes.map((ps) => [ps.page, ps]));
+  const targetSet = new Set(targetPages);
+  const sigPromptRegex =
+    /(?:doctor(?:'s)?\s*signature|authorised\s*signatory|authorized\s*signatory|hospital\s*(?:stamp|seal)|treating\s*doctor\s*sign|signature\s*(?:of|&|\/)?|\[[^\]]*(?:signature|stamp)[^\]]*\])/i;
+
+  const allLines =
+    Array.isArray(ocr.pages) && ocr.pages.length > 0
+      ? ocr.pages.flatMap((p) => (p.lines ?? []).map((l) => ({ ...l, page: l.page ?? p.page })))
+      : (ocr.lines ?? []).map((l) => ({ ...l, page: l.page ?? 1 }));
+
+  for (let i = allLines.length - 1; i >= 0; i--) {
+    const line = allLines[i];
+    const page = line.page ?? 1;
+    if (!targetSet.has(page) || !line.bbox) continue;
+    if (!sigPromptRegex.test(line.text)) continue;
+
+    const size = sizeMap.get(page);
+    if (!size) continue;
+
+    const lineW = Math.max(20, line.bbox.x1 - line.bbox.x0);
+    const lineH = Math.max(14, line.bbox.y1 - line.bbox.y0);
+    const padX = Math.max(size.w * 0.03, lineW * 0.15);
+    const padTop = Math.max(size.h * 0.045, lineH * 2.2);
+    const padBottom = Math.max(size.h * 0.015, lineH * 0.5);
+
+    const x = round4(clamp01((line.bbox.x0 - padX * 0.4) / size.w));
+    const y = round4(clamp01((line.bbox.y0 - padTop) / size.h));
+    const x2 = clamp01((line.bbox.x1 + padX) / size.w);
+    const y2 = clamp01((line.bbox.y1 + padBottom) / size.h);
+    const w = round4(Math.max(0.18, x2 - x));
+    const h = round4(Math.max(0.06, y2 - y));
+
+    return {
+      page,
+      x,
+      y,
+      w: round4(Math.min(1 - x, w)),
+      h: round4(Math.min(1 - y, h)),
+      isDetection: false,
+    };
+  }
+  return null;
+}
+
 /**
  * W5: Plain deterministic signature status decision table (no LLM).
  */
@@ -318,7 +367,7 @@ export function evaluateSignatureSignal(
           h: rule.expectedRegion.h,
           isDetection: false,
         }
-      : {
+      : findExpectedSignatureRegionFromLines(ocr, targetPages, ocrSignals.pageSizes) ?? {
           page: defaultPage,
           x: 0.45,
           y: 0.78,

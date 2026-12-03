@@ -174,3 +174,54 @@ test("Mistake Highlight Boxes: placeholders, non-payables, mismatch, and low-con
   assert.equal(formatted.highlightBoxes.length, 5);
   assert.equal(formatted.highlightBoxes[0].severity, "error");
 });
+
+test("Mistake Highlight Boxes: empty fields highlight yellow and unsigned signature lines highlight red", () => {
+  const checks = buildMistakeHighlightChecks({
+    ocr: {
+      text: "Patient Name:\nRajesh Kumar\nDiagnosis: ____\nAdmission Date:\nPolicy No: N/A\nDoctor Signature: ____",
+      lines: [
+        { text: "Patient Name:", confidence: 0.99, bbox: { x0: 40, y0: 100, x1: 220, y1: 125 }, page: 1 },
+        { text: "Rajesh Kumar", confidence: 0.99, bbox: { x0: 250, y0: 100, x1: 450, y1: 125 }, page: 1 },
+        { text: "Diagnosis: ____", confidence: 0.98, bbox: { x0: 40, y0: 160, x1: 310, y1: 185 }, page: 1 },
+        { text: "Admission Date:", confidence: 0.98, bbox: { x0: 40, y0: 210, x1: 240, y1: 235 }, page: 1 },
+        { text: "Policy No: N/A", confidence: 0.98, bbox: { x0: 40, y0: 260, x1: 240, y1: 285 }, page: 1 },
+        { text: "Doctor Signature: ____", confidence: 0.99, bbox: { x0: 520, y0: 1120, x1: 880, y1: 1150 }, page: 1 },
+      ],
+      confidence: 0.98,
+      source: "pdf-text",
+      needsReview: false,
+      reviewReasons: [],
+      pageCount: 1,
+      pages: [
+        {
+          page: 1,
+          text: "",
+          lines: [],
+          confidence: 0.98,
+          source: "pdf-text",
+          needsReview: false,
+          reviewReasons: [],
+          pageWidth: 1000,
+          pageHeight: 1400,
+        },
+      ],
+    },
+    pageSizes: [{ page: 1, w: 1000, h: 1400 }],
+    lineItems: [],
+    billTotalMismatch: false,
+    nonPayableRules: [],
+    signatureStatus: CheckStatus.not_checked,
+  });
+
+  const formatted = formatDocumentChecksResponse("doc-empty", "claim_form_part_a_b", checks);
+  const emptyCheck = formatted.checks.find((c) => c.key === "empty_fields");
+  const sigCheck = formatted.checks.find((c) => c.key === "missing_signature");
+
+  assert.equal(emptyCheck?.colorHex, "#F59E0B");
+  assert.equal(emptyCheck?.severity, "warning");
+  assert.equal(emptyCheck?.boxes.length, 3); // Diagnosis, Admission Date, Policy No (NOT Patient Name)
+
+  assert.equal(sigCheck?.colorHex, "#EF4444");
+  assert.equal(sigCheck?.severity, "error");
+  assert.equal(sigCheck?.boxes.length, 1);
+});

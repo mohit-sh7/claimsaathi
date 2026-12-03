@@ -225,6 +225,7 @@ export async function processOcrJob(job: Job<OcrJobPayload>, token?: string): Pr
       billTotalMismatch: parsedFields.billTotalMismatch,
       nonPayableRules,
       ruleVersion,
+      signatureStatus: sigResult.status,
     });
 
     if (aiMissingItems.length > 0) {

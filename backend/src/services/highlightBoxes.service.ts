@@ -105,7 +105,7 @@ function collectOcrLinesWithPage(ocr: OcrResponse): OcrLine[] {
         combined.push({ ...l, page: l.page ?? p.page });
       }
     }
-    return combined;
+    if (combined.length > 0) return combined;
   }
   return (ocr.lines ?? []).map((l) => ({ ...l, page: l.page ?? 1 }));
 }
@@ -167,11 +167,23 @@ export function buildMistakeHighlightChecks(params: {
   billTotalMismatch: boolean;
   nonPayableRules: NonPayableRule[];
   ruleVersion?: string;
+  signatureStatus?: CheckStatus;
 }): DocumentMistakeCheckInput[] {
-  const { ocr, pageSizes, lineItems, billTotalMismatch, nonPayableRules, ruleVersion = "v1.0" } = params;
+  const {
+    ocr,
+    pageSizes,
+    lineItems,
+    billTotalMismatch,
+    nonPayableRules,
+    ruleVersion = "v1.0",
+    signatureStatus,
+  } = params;
   const pageSizeMap = new Map<number, PageSize>(pageSizes.map((ps) => [ps.page, ps]));
   const allLines = collectOcrLinesWithPage(ocr);
   const checks: DocumentMistakeCheckInput[] = [];
+
+  const signatureLineRegex =
+    /(?:doctor(?:'s)?\s*signature|authorised\s*signatory|authorized\s*signatory|patient\s*signature|hospital\s*(?:stamp|seal)|treating\s*doctor\s*sign|signature\s*(?:of\s*\w+)?)\s*[:\-]?\s*(?:_{2,}|-{2,}|\.{3,}|\[?\s*(?:blank|empty|missing|pending|tbd|unsigned|placeholder)\s*\]?)?$/i;
 
   // 1. Placeholder signature / stamp markers ([SIGNATURE PLACEHOLDER], [HOSPITAL STAMP PLACEHOLDER], etc.)
   const placeholderRegex =
@@ -195,6 +207,114 @@ export function buildMistakeHighlightChecks(params: {
       confidence: 1,
       reason: `Placeholder text found (${placeholderBoxes.length || 1} occurrence(s)) instead of an actual signature or hospital stamp.`,
       boxes: placeholderBoxes,
+      expectedRegion: null,
+      ruleVersion,
+      modelVersion: "deterministic-rules-v1",
+    });
+  }
+
+  // 1b. Unfilled / missing signature lines (highlighted in RED when ONNX detector didn't verify or wasn't enabled)
+  if (signatureStatus !== CheckStatus.found && signatureStatus !== CheckStatus.missing) {
+    const missingSigBoxes: HighlightBox[] = [];
+    for (const line of allLines) {
+      if (!line.bbox || placeholderRegex.test(line.text)) continue;
+      if (!signatureLineRegex.test(line.text.trim())) continue;
+      const page = line.page ?? 1;
+      const size = pageSizeMap.get(page);
+      if (!size) continue;
+      const lineH = Math.max(12, line.bbox.y1 - line.bbox.y0);
+      const expanded: OcrBbox = {
+        x0: Math.max(0, line.bbox.x0 - 8),
+        y0: Math.max(0, line.bbox.y0 - lineH * 1.6),
+        x1: Math.min(size.w, Math.max(line.bbox.x1 + 24, line.bbox.x0 + size.w * 0.28)),
+        y1: Math.min(size.h, line.bbox.y1 + lineH * 0.4),
+      };
+      const box = toNormalizedBox(page, expanded, size, {
+        label: `Missing Signature: ${line.text.trim().slice(0, 42)}`,
+        isDetection: false,
+      });
+      if (box) missingSigBoxes.push(box);
+    }
+    if (missingSigBoxes.length > 0) {
+      checks.push({
+        checkKey: "missing_signature",
+        status: CheckStatus.missing,
+        confidence: null,
+        reason: `Signature or hospital stamp line appears unsigned or unfilled (${missingSigBoxes.length} location(s)).`,
+        boxes: missingSigBoxes.slice(0, 6),
+        expectedRegion: null,
+        ruleVersion,
+        modelVersion: "deterministic-rules-v1",
+      });
+    }
+  }
+
+  // 1c. Empty / unfilled form & bill fields (highlighted in YELLOW)
+  const emptyExplicitRegex =
+    /^([A-Za-z][A-Za-z0-9\s./()&-]{2,42}?)\s*[:\-]\s*(?:_{2,}|-{2,}|\.{3,}|\[?\s*(?:n\/?a|tbd|nil|blank|empty|missing|pending|none|placeholder)\s*\]?|\s*)$/i;
+  const standaloneBlankRegex =
+    /^(?:_{3,}|-{3,}|\[?\s*(?:blank|empty|missing|tbd|n\/?a|placeholder)\s*\]?)$/i;
+  const emptyFieldBoxes: HighlightBox[] = [];
+  const emptyFieldLabels: string[] = [];
+
+  for (const line of allLines) {
+    const lineBbox = line.bbox;
+    if (!lineBbox) continue;
+    const text = line.text.trim();
+    if (!text || placeholderRegex.test(text) || signatureLineRegex.test(text)) continue;
+
+    const page = line.page ?? 1;
+    const size = pageSizeMap.get(page);
+    if (!size) continue;
+
+    const explicitMatch = text.match(emptyExplicitRegex);
+    let fieldLabel: string | null = null;
+
+    if (explicitMatch) {
+      const candidateLabel = explicitMatch[1].trim();
+      const hasTrailingColonOnly = /[:\-]\s*$/.test(text);
+      if (hasTrailingColonOnly) {
+        // Check if a filled sibling cell sits to the right on the same row
+        const lineMid = (lineBbox.y0 + lineBbox.y1) / 2;
+        const lineH = Math.max(10, lineBbox.y1 - lineBbox.y0);
+        const hasRightValue = allLines.some((other) => {
+          if (other === line || (other.page ?? 1) !== page || !other.bbox) return false;
+          const otherMid = (other.bbox.y0 + other.bbox.y1) / 2;
+          return (
+            Math.abs(otherMid - lineMid) <= lineH * 0.65 &&
+            other.bbox.x0 > lineBbox.x1 - 4 &&
+            Boolean(other.text.trim()) &&
+            !standaloneBlankRegex.test(other.text.trim())
+          );
+        });
+        if (!hasRightValue && candidateLabel.length >= 3) {
+          fieldLabel = candidateLabel;
+        }
+      } else {
+        fieldLabel = candidateLabel;
+      }
+    } else if (standaloneBlankRegex.test(text)) {
+      fieldLabel = "Unfilled Value";
+    }
+
+    if (!fieldLabel) continue;
+    const box = toNormalizedBox(page, lineBbox, size, {
+      label: `Empty Field: ${fieldLabel.slice(0, 36)}`,
+      isDetection: true,
+    });
+    if (box) {
+      emptyFieldBoxes.push(box);
+      emptyFieldLabels.push(fieldLabel);
+    }
+  }
+
+  if (emptyFieldBoxes.length > 0) {
+    checks.push({
+      checkKey: "empty_fields",
+      status: CheckStatus.uncertain,
+      confidence: 0.9,
+      reason: `Detected ${emptyFieldBoxes.length} empty or unfilled field(s): ${Array.from(new Set(emptyFieldLabels)).slice(0, 4).join(", ")}.`,
+      boxes: emptyFieldBoxes.slice(0, 25),
       expectedRegion: null,
       ruleVersion,
       modelVersion: "deterministic-rules-v1",

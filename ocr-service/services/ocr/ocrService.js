@@ -409,21 +409,27 @@ export async function extractText(imagePath, options = {}) {
 
     const cleaned = stripBboxIfHidden(result, Boolean(options.includeBbox));
     const sigConfig = getSignatureConfig(options);
-    if (!sigConfig.requested) {
-      return cleaned;
-    }
-
-    const meta = await sharp(activeImagePath).metadata();
+    const meta = await sharp(activeImagePath).metadata().catch(() => ({}));
     const imageWidth = meta.width ?? null;
     const imageHeight = meta.height ?? null;
     const isPdfPage = Boolean(options._withinPdf);
     const pageNum = options.page ?? 1;
+    const withDimensions =
+      options.includeBbox || sigConfig.requested
+        ? {
+            ...cleaned,
+            ...(isPdfPage ? { pageWidth: imageWidth, pageHeight: imageHeight } : { imageWidth, imageHeight }),
+          }
+        : cleaned;
+
+    if (!sigConfig.requested) {
+      return withDimensions;
+    }
 
     if (!sigConfig.enabled) {
       const reviewReasons = [...new Set([...(cleaned.reviewReasons ?? []), "signature_detector_unavailable"])];
       return {
-        ...cleaned,
-        ...(isPdfPage ? { pageWidth: imageWidth, pageHeight: imageHeight } : { imageWidth, imageHeight }),
+        ...withDimensions,
         needsReview: true,
         reviewReasons,
         signalsRan: {
@@ -437,8 +443,7 @@ export async function extractText(imagePath, options = {}) {
 
     if (pageNum > sigConfig.maxPages) {
       return {
-        ...cleaned,
-        ...(isPdfPage ? { pageWidth: imageWidth, pageHeight: imageHeight } : { imageWidth, imageHeight }),
+        ...withDimensions,
         signalsRan: {
           signatures: false,
           signaturePagesSkipped: [pageNum],
@@ -457,8 +462,7 @@ export async function extractText(imagePath, options = {}) {
       });
       const pageSignatures = det.signatures.map((s) => (isPdfPage ? s : { page: 1, ...s }));
       return {
-        ...cleaned,
-        ...(isPdfPage ? { pageWidth: imageWidth, pageHeight: imageHeight } : { imageWidth, imageHeight }),
+        ...withDimensions,
         signatures: pageSignatures,
         signalsRan: {
           signatures: true,
@@ -470,8 +474,7 @@ export async function extractText(imagePath, options = {}) {
     } catch {
       const reviewReasons = [...new Set([...(cleaned.reviewReasons ?? []), "signature_detector_unavailable"])];
       return {
-        ...cleaned,
-        ...(isPdfPage ? { pageWidth: imageWidth, pageHeight: imageHeight } : { imageWidth, imageHeight }),
+        ...withDimensions,
         needsReview: true,
         reviewReasons,
         signalsRan: {
@@ -524,6 +527,8 @@ export async function extractDocument(filePath, options = {}) {
         const review = evaluateReviewNeeds(normalized, quality, options.reviewOptions);
         pageResult = {
           ...normalized,
+          pageWidth: entry.result.pageWidth ?? null,
+          pageHeight: entry.result.pageHeight ?? null,
           quality: { ...quality, attempts: [{ source: "pdf-text", ...quality }] },
           ...review,
         };
@@ -542,8 +547,6 @@ export async function extractDocument(filePath, options = {}) {
 
       if (sigConfig.requested && !options.fastScreen) {
         if (entry.kind === "native") {
-          pageResult.pageWidth = entry.result.pageWidth ?? null;
-          pageResult.pageHeight = entry.result.pageHeight ?? null;
 
           if (!sigConfig.enabled) {
             signatureFailures++;

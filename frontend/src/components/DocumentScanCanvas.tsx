@@ -259,24 +259,24 @@ export const DocumentScanCanvas: React.FC<DocumentScanCanvasProps> = ({
 
           if (resolvedStatus === 'error') {
             boxStyle = isActive
-              ? 'bg-rose-400/35 border-rose-600 ring-2 ring-rose-500/45'
-              : 'bg-rose-300/25 border-rose-500/90';
-            badgeBg = 'bg-rose-900 text-white';
+              ? 'bg-red-500/35 border-2 border-red-600 ring-2 ring-red-500/50'
+              : 'bg-red-500/20 border-2 border-red-500';
+            badgeBg = 'bg-red-600 text-white';
           } else if (resolvedStatus === 'warning') {
             boxStyle = isActive
-              ? 'bg-amber-300/45 border-amber-500 ring-2 ring-amber-400/50'
-              : 'bg-amber-200/35 border-amber-400/85';
-            badgeBg = 'bg-amber-900 text-white';
+              ? 'bg-yellow-300/45 border-2 border-amber-500 ring-2 ring-amber-400/60'
+              : 'bg-yellow-300/30 border-2 border-amber-400';
+            badgeBg = 'bg-amber-400 text-slate-950';
           } else if (resolvedStatus === 'info') {
             boxStyle = isActive
-              ? 'bg-slate-400/35 border-slate-600 ring-2 ring-slate-500/40'
-              : 'bg-slate-300/25 border-slate-500/75';
+              ? 'bg-slate-400/35 border-2 border-slate-600 ring-2 ring-slate-500/40'
+              : 'bg-slate-300/25 border-2 border-slate-500/75';
             badgeBg = 'bg-slate-800 text-white';
           } else {
             boxStyle = isActive
-              ? 'bg-emerald-300/45 border-emerald-600 ring-2 ring-emerald-500/40'
-              : 'bg-emerald-200/35 border-emerald-500/75';
-            badgeBg = 'bg-emerald-950 text-white';
+              ? 'bg-emerald-300/45 border-2 border-emerald-600 ring-2 ring-emerald-500/40'
+              : 'bg-emerald-200/35 border-2 border-emerald-500/80';
+            badgeBg = 'bg-emerald-800 text-white';
           }
 
           const customHexStyle: React.CSSProperties =
@@ -494,8 +494,24 @@ export const DocumentScanCanvas: React.FC<DocumentScanCanvasProps> = ({
         />
       </div>
 
-      {/* Bottom Floating Dark Pill CTA ("Start Now" + White Circular Arrow) */}
-      <div className="absolute bottom-4 inset-x-0 z-20 flex justify-center px-4 pointer-events-none">
+      {/* Bottom Floating Highlight Color Legend + Dark Pill CTA */}
+      <div className="absolute bottom-4 inset-x-0 z-20 flex flex-col items-center gap-2 px-4 pointer-events-none">
+        {scanPhase === 'done' && zones.length > 0 && (
+          <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-3 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-full px-3 py-1 text-[10px] font-semibold text-slate-700 shadow-xs">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-xs bg-red-500/30 border-2 border-red-500" />
+              Missing Sig / Error
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-xs bg-yellow-300/45 border-2 border-amber-400" />
+              Empty Field / Warning
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-xs bg-emerald-300/40 border-2 border-emerald-500" />
+              Verified
+            </span>
+          </div>
+        )}
         <motion.button
           type="button"
           onClick={onPrimaryAction}
