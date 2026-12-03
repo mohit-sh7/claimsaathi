@@ -225,3 +225,66 @@ test("Mistake Highlight Boxes: empty fields highlight yellow and unsigned signat
   assert.equal(sigCheck?.severity, "error");
   assert.equal(sigCheck?.boxes.length, 1);
 });
+
+test("Multi-page unsigned signature detection flags unsigned lines across all pages and skips signed page", () => {
+  const checks = buildMistakeHighlightChecks({
+    ocr: {
+      text: "Page 1 Doctor Signature: ____\nPage 2 Cashier Signature: ____\nPage 2 Authorised Signatory: Signed",
+      lines: [
+        { text: "Doctor Signature: ____", confidence: 0.99, bbox: { x0: 520, y0: 1120, x1: 880, y1: 1150 }, page: 1 },
+        { text: "Cashier Signature: ____", confidence: 0.99, bbox: { x0: 80, y0: 1120, x1: 420, y1: 1150 }, page: 2 },
+        { text: "Authorised Signatory:", confidence: 0.99, bbox: { x0: 560, y0: 1120, x1: 880, y1: 1150 }, page: 2 },
+      ],
+      confidence: 0.98,
+      source: "pdf-text",
+      needsReview: false,
+      reviewReasons: [],
+      pageCount: 2,
+      pages: [
+        {
+          page: 1,
+          text: "Doctor Signature: ____",
+          lines: [
+            { text: "Doctor Signature: ____", confidence: 0.99, bbox: { x0: 520, y0: 1120, x1: 880, y1: 1150 }, page: 1 },
+          ],
+          confidence: 0.98,
+          source: "pdf-text",
+          needsReview: false,
+          reviewReasons: [],
+          pageWidth: 1000,
+          pageHeight: 1400,
+        },
+        {
+          page: 2,
+          text: "Cashier Signature: ____\nAuthorised Signatory:",
+          lines: [
+            { text: "Cashier Signature: ____", confidence: 0.99, bbox: { x0: 80, y0: 1120, x1: 420, y1: 1150 }, page: 2 },
+            { text: "Authorised Signatory:", confidence: 0.99, bbox: { x0: 560, y0: 1120, x1: 880, y1: 1150 }, page: 2 },
+          ],
+          confidence: 0.98,
+          source: "pdf-text",
+          needsReview: false,
+          reviewReasons: [],
+          pageWidth: 1000,
+          pageHeight: 1400,
+        },
+      ],
+    },
+    pageSizes: [
+      { page: 1, w: 1000, h: 1400 },
+      { page: 2, w: 1000, h: 1400 },
+    ],
+    lineItems: [],
+    billTotalMismatch: false,
+    nonPayableRules: [],
+    signatureStatus: CheckStatus.found,
+    signatureBoxes: [{ page: 2, x: 0.56, y: 0.78, w: 0.25, h: 0.08, confidence: 0.89 }],
+  });
+
+  const sigCheck = checks.find((c) => c.checkKey === "missing_signature");
+  assert.ok(sigCheck, "Expected missing_signature check for unsigned signature lines on page 1 and page 2");
+  // Page 2 Authorised Signatory is covered by signatureBoxes (y=0.78+0.04=0.82 vs line cy ~0.81), so only 2 unsigned boxes remain
+  assert.equal(sigCheck.boxes.length, 2);
+  assert.equal(sigCheck.boxes[0].page, 1);
+  assert.equal(sigCheck.boxes[1].page, 2);
+});

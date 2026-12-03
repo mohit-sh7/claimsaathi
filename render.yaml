@@ -36,7 +36,9 @@ services:
       - key: OCR_ENABLE_PADDLE
         value: "false"
       - key: OCR_ENABLE_SIGNATURE_DETECTOR
-        value: "false"
+        value: "true"
+      - key: OCR_SIGNATURE_BACKEND
+        value: "ink"
       - key: OCR_ENABLE_GOOGLE_VISION
         value: "false"
       - key: OCR_ENABLE_OLLAMA_VLM
@@ -80,7 +82,7 @@ services:
       - key: LOCAL_STORAGE_DIR
         value: /tmp/claimsaathi-vault
       - key: SIGNATURE_CHECK_ENABLED
-        value: "false"
+        value: "true"
       - key: OCR_SERVICE_URL
         fromService:
           type: web

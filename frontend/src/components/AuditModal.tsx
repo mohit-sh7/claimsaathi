@@ -550,14 +550,35 @@ export const AuditModal: React.FC<AuditModalProps> = ({
 
                         {!usingSample && live.liveChecks.length > 0 ? (
                           live.liveChecks.map((check, idx) => {
-                            const id = check.id || check.code || `modal-check-${idx}`;
+                            const checkKey = check.key || check.checkKey || '';
+                            const id = check.id || checkKey || check.code || `modal-check-${idx}`;
                             const sev = (check.severity || check.status || 'warning').toLowerCase();
                             const isErr = sev === 'error' || sev === 'failed' || sev === 'missing';
                             const isPass = sev === 'pass' || sev === 'passed' || sev === 'verified';
+                            const matchedZone = checkKey
+                              ? displayedZones.find((z) => z.checkKey === checkKey)
+                              : undefined;
+                            const CHECK_TITLES: Record<string, string> = {
+                              signature: 'Handwritten Signature & Stamp',
+                              missing_signature: 'Missing Signature Area',
+                              placeholders: 'Placeholder Signature / Stamp',
+                              empty_fields: 'Empty / Unfilled Fields',
+                              non_payable_items: 'IRDAI Non-Payable Items',
+                              bill_total_mismatch: 'Bill Total Mismatch',
+                              missing_claim_details: 'Missing Claim Details',
+                              low_confidence_lines: 'Low-Clarity OCR Lines',
+                            };
+                            const title =
+                              check.title ||
+                              check.label ||
+                              CHECK_TITLES[checkKey] ||
+                              (checkKey
+                                ? checkKey.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+                                : `Check #${idx + 1}`);
                             return (
                               <div
                                 key={id}
-                                onClick={() => setActiveZoneId(displayedZones[idx]?.id || id)}
+                                onClick={() => setActiveZoneId(matchedZone?.id || id)}
                                 className={`p-3 rounded-xl border flex items-start gap-2 cursor-pointer transition-colors ${
                                   isPass
                                     ? 'bg-emerald-50/70 border-emerald-200'
@@ -575,7 +596,7 @@ export const AuditModal: React.FC<AuditModalProps> = ({
                                 )}
                                 <div>
                                   <p className="font-semibold text-slate-900">
-                                    {check.title || check.label}
+                                    {title}
                                   </p>
                                   <p className="text-slate-600">
                                     {check.reason || check.detail}

@@ -188,7 +188,7 @@ export function getSignatureRuleForDocType(
   const found = requiredDocs.find((r) => r.docType === docType);
   if (!found) {
     return {
-      requireSignature: false,
+      requireSignature: docType !== "id_card",
       pagesToCheck: "any",
       foundMinConfidence: 0.6,
       ruleVersion,

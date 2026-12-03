@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CheckStatus } from "@prisma/client";
 import { callClaimSaathiOCR, parseOcrResponse } from "../src/services/ocr.client";
+import { getSignatureRuleForDocType } from "../src/services/classification.service";
 import {
   evaluateSignatureSignal,
   normalizeSignatureSignals,
@@ -201,4 +202,13 @@ test("W5 Row 5 & W6 proximity: Best confidence >= foundMinConfidence returns fou
     { page: 2, x: 0.58, y: 0.82, w: 0.22, h: 0.06, confidence: 0.91 },
   ]);
   assert.match(res.reason, /Doctor's Signature/);
+});
+
+test("getSignatureRuleForDocType enables signature verification on unlisted medical papers and skips id_card", () => {
+  const otherRule = getSignatureRuleForDocType("other", []);
+  assert.equal(otherRule.requireSignature, true);
+  assert.equal(otherRule.pagesToCheck, "any");
+
+  const idCardRule = getSignatureRuleForDocType("id_card", []);
+  assert.equal(idCardRule.requireSignature, false);
 });

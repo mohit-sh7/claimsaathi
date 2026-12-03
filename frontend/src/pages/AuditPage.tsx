@@ -432,20 +432,30 @@ export const AuditPage: React.FC<AuditPageProps> = ({
             ? 'pass'
             : 'warning';
 
+        const checkKey = check.key || check.checkKey || '';
+        const CHECK_TITLES: Record<string, string> = {
+          signature: 'Handwritten Signature & Stamp',
+          missing_signature: 'Missing Signature Area',
+          placeholders: 'Placeholder Signature / Stamp',
+          empty_fields: 'Empty / Unfilled Fields',
+          non_payable_items: 'IRDAI Non-Payable Items',
+          bill_total_mismatch: 'Bill Total Mismatch',
+          missing_claim_details: 'Missing Claim Details',
+          low_confidence_lines: 'Low-Clarity OCR Lines',
+        };
         const rawTitle =
           check.title ||
           check.label ||
-          displayedZones[idx]?.label ||
-          (check.key || check.checkKey
-            ? `${(check.key || check.checkKey || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())} Check`
+          CHECK_TITLES[checkKey] ||
+          (checkKey
+            ? `${checkKey.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}`
             : `Check #${idx + 1}`);
 
         const matchingZone =
-          displayedZones[idx] ||
-          displayedZones.find(
-            (z) => z.label.toLowerCase() === rawTitle.toLowerCase()
-          ) || {
-            id: check.id || check.key || check.code || `check-${idx}`,
+          (checkKey ? displayedZones.find((z) => z.checkKey === checkKey) : undefined) ||
+          displayedZones.find((z) => z.label.toLowerCase() === rawTitle.toLowerCase()) || {
+            id: check.id || checkKey || check.code || `check-${idx}`,
+            checkKey: checkKey || undefined,
             label: rawTitle,
             status,
             page: check.expectedRegion?.page,
@@ -456,7 +466,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({
           };
 
         return {
-          id: check.id || check.key || check.code || matchingZone.id,
+          id: check.id || checkKey || check.code || matchingZone.id,
           title: rawTitle,
           detail: check.reason || check.detail || 'Checked by ClaimSaathi OCR & compliance engine.',
           status,

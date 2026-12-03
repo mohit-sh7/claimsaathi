@@ -12,7 +12,6 @@ const DEFAULT_REQUIRED_DOCS = [
     requireSignature: true,
     pagesToCheck: "last",
     foundMinConfidence: 0.6,
-    expectedRegion: { page: 1, x: 0.45, y: 0.78, w: 0.5, h: 0.19 },
   },
   {
     docType: "itemized_bill",
@@ -23,7 +22,6 @@ const DEFAULT_REQUIRED_DOCS = [
     requireSignature: true,
     pagesToCheck: "last",
     foundMinConfidence: 0.6,
-    expectedRegion: { page: 1, x: 0.45, y: 0.78, w: 0.5, h: 0.19 },
   },
   {
     docType: "payment_receipts",
@@ -31,7 +29,7 @@ const DEFAULT_REQUIRED_DOCS = [
     required: true,
     order: 3,
     requiredKeywords: ["receipt", "paid"],
-    requireSignature: false,
+    requireSignature: true,
     pagesToCheck: "any",
     foundMinConfidence: 0.6,
   },
@@ -44,7 +42,6 @@ const DEFAULT_REQUIRED_DOCS = [
     requireSignature: true,
     pagesToCheck: "any",
     foundMinConfidence: 0.6,
-    expectedRegion: { page: 1, x: 0.45, y: 0.78, w: 0.5, h: 0.19 },
   },
   {
     docType: "pharmacy_receipt",
@@ -52,7 +49,7 @@ const DEFAULT_REQUIRED_DOCS = [
     required: true,
     order: 5,
     requiredKeywords: ["pharmacy", "rx"],
-    requireSignature: false,
+    requireSignature: true,
     pagesToCheck: "any",
     foundMinConfidence: 0.6,
   },
@@ -148,12 +145,17 @@ export async function seedReferenceData(
 
       await prisma.insurerChecklist.upsert({
         where: { insurerCode_claimType: { insurerCode: ins.code, claimType } },
-        update: { insurerName: ins.name, requiredDocsJson: docs, packetOrderJson: packetOrder },
+        update: {
+          insurerName: ins.name,
+          ruleVersion: "v1.1",
+          requiredDocsJson: docs,
+          packetOrderJson: packetOrder,
+        },
         create: {
           insurerCode: ins.code,
           insurerName: ins.name,
           claimType,
-          ruleVersion: "v1.0",
+          ruleVersion: "v1.1",
           requiredDocsJson: docs,
           packetOrderJson: packetOrder,
         },
@@ -228,11 +230,12 @@ export async function seedReferenceData(
 }
 
 export async function ensureReferenceDataSeeded(prisma: PrismaClient): Promise<void> {
-  const [checklistCount, nonPayableCount] = await Promise.all([
+  const [checklistCount, nonPayableCount, v11Count] = await Promise.all([
     prisma.insurerChecklist.count(),
     prisma.irdaiNonPayable.count(),
+    prisma.insurerChecklist.count({ where: { ruleVersion: "v1.1" } }),
   ]);
-  if (checklistCount === 0 || nonPayableCount === 0) {
+  if (checklistCount === 0 || nonPayableCount === 0 || v11Count < checklistCount) {
     await seedReferenceData(prisma);
     logger.info("auto_seeded_reference_data");
   }

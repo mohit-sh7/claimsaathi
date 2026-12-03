@@ -17,6 +17,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export interface HighlightZone {
   id: string;
+  checkKey?: string;
   label: string;
   status: 'pass' | 'warning' | 'error' | 'info';
   top: string;
@@ -57,6 +58,7 @@ export function mapHighlightBoxesToZones(boxes: HighlightBoxDto[]): HighlightZon
 
     return {
       id: box.id || `box-${index}`,
+      checkKey: box.checkKey,
       label: box.label || box.title || `Check #${index + 1}`,
       status: normalizeZoneStatus(box.severity || box.status, box.colorHex),
       colorHex: box.colorHex,

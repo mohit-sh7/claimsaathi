@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { extractDocument, extractText } from "../services/ocr/ocrService.js";
+import { detectSignaturesWithSharpInk } from "../services/ocr/inkSignatureDetector.js";
 import { detectSignaturesWithPaddle, shutdownPaddleWorker } from "../services/ocr/paddleService.js";
 import {
   buildHybridSignaturePdf,
@@ -328,3 +329,47 @@ test(
     }
   },
 );
+
+test("Sharp ink contour fallback detects blue handwritten strokes and rejects blank horizontal underlines", async () => {
+  const signedSvg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="800" height="1100">
+      <rect width="800" height="1100" fill="#ffffff"/>
+      <path d="M 480 860 C 510 815, 535 895, 570 830 C 595 795, 625 890, 670 835 C 690 815, 710 865, 735 845"
+            fill="none" stroke="#1e3a8a" stroke-width="5" stroke-linecap="round"/>
+      <line x1="460" y1="905" x2="740" y2="905" stroke="#111827" stroke-width="2"/>
+    </svg>`;
+  const signedBuf = await sharp(Buffer.from(signedSvg)).png().toBuffer();
+
+  const positive = await detectSignaturesWithSharpInk(signedBuf, {
+    minConfidence: 0.5,
+    lines: [
+      { text: "Doctor Signature:", bbox: { x0: 470, y0: 912, x1: 680, y1: 936 } },
+    ],
+    pageWidth: 800,
+    pageHeight: 1100,
+  });
+
+  assert.equal(positive.signatureModel, "sharp-ink-contour-v1");
+  assert.ok(positive.signatures.length >= 1, `Expected ink signature detection, got ${JSON.stringify(positive)}`);
+  assert.ok(positive.signatures[0].confidence >= 0.5);
+  assert.ok(positive.signatures[0].bbox.x0 >= 440 && positive.signatures[0].bbox.y0 >= 780);
+
+  const blankSvg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="800" height="1100">
+      <rect width="800" height="1100" fill="#ffffff"/>
+      <line x1="460" y1="905" x2="740" y2="905" stroke="#111827" stroke-width="2"/>
+    </svg>`;
+  const blankBuf = await sharp(Buffer.from(blankSvg)).png().toBuffer();
+
+  const negative = await detectSignaturesWithSharpInk(blankBuf, {
+    minConfidence: 0.5,
+    lines: [
+      { text: "Doctor Signature:", bbox: { x0: 470, y0: 912, x1: 680, y1: 936 } },
+    ],
+    pageWidth: 800,
+    pageHeight: 1100,
+  });
+
+  assert.equal(negative.signatureModel, "sharp-ink-contour-v1");
+  assert.equal(negative.signatures.length, 0);
+});

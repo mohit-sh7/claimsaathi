@@ -168,6 +168,7 @@ export function buildMistakeHighlightChecks(params: {
   nonPayableRules: NonPayableRule[];
   ruleVersion?: string;
   signatureStatus?: CheckStatus;
+  signatureBoxes?: HighlightBox[];
 }): DocumentMistakeCheckInput[] {
   const {
     ocr,
@@ -177,13 +178,14 @@ export function buildMistakeHighlightChecks(params: {
     nonPayableRules,
     ruleVersion = "v1.0",
     signatureStatus,
+    signatureBoxes = [],
   } = params;
   const pageSizeMap = new Map<number, PageSize>(pageSizes.map((ps) => [ps.page, ps]));
   const allLines = collectOcrLinesWithPage(ocr);
   const checks: DocumentMistakeCheckInput[] = [];
 
   const signatureLineRegex =
-    /(?:doctor(?:'s)?\s*signature|authorised\s*signatory|authorized\s*signatory|patient\s*signature|hospital\s*(?:stamp|seal)|treating\s*doctor\s*sign|signature\s*(?:of\s*\w+)?)\s*[:\-]?\s*(?:_{2,}|-{2,}|\.{3,}|\[?\s*(?:blank|empty|missing|pending|tbd|unsigned|placeholder)\s*\]?)?$/i;
+    /(?:doctor(?:'s)?\s*signature|authorised\s*signatory|authorized\s*signatory|patient\s*signature|attendant\s*signature|cashier\s*signature|pharmacist\s*signature|hospital\s*(?:stamp|seal)|treating\s*doctor\s*sign|signature\s*(?:of\s+[a-z\s.&\/]{2,30})?)(?:\s*\([^)]{0,30}\))?\s*[:\-]?\s*(?:_{2,}|-{2,}|\.{3,}|\[?\s*(?:blank|empty|missing|pending|tbd|unsigned|placeholder)\s*\]?)?$/i;
 
   // 1. Placeholder signature / stamp markers ([SIGNATURE PLACEHOLDER], [HOSPITAL STAMP PLACEHOLDER], etc.)
   const placeholderRegex =
@@ -213,8 +215,8 @@ export function buildMistakeHighlightChecks(params: {
     });
   }
 
-  // 1b. Unfilled / missing signature lines (highlighted in RED when ONNX detector didn't verify or wasn't enabled)
-  if (signatureStatus !== CheckStatus.found && signatureStatus !== CheckStatus.missing) {
+  // 1b. Unfilled / missing signature lines across ALL pages (highlighted in RED when no verified signature overlaps that zone)
+  {
     const missingSigBoxes: HighlightBox[] = [];
     for (const line of allLines) {
       if (!line.bbox || placeholderRegex.test(line.text)) continue;
@@ -233,15 +235,31 @@ export function buildMistakeHighlightChecks(params: {
         label: `Missing Signature: ${line.text.trim().slice(0, 42)}`,
         isDetection: false,
       });
-      if (box) missingSigBoxes.push(box);
+      if (!box) continue;
+
+      // Skip if a verified/found signature detection already covers this signature line region
+      const coveredBySignature =
+        signatureStatus === CheckStatus.found &&
+        signatureBoxes.some((sig) => {
+          if (sig.page !== page) return false;
+          const sigCy = sig.y + sig.h / 2;
+          const boxCy = box.y + box.h / 2;
+          const sigCx = sig.x + sig.w / 2;
+          const boxCx = box.x + box.w / 2;
+          const xOverlaps = sig.x <= box.x + box.w + 0.06 && sig.x + sig.w >= box.x - 0.06;
+          return Math.abs(sigCy - boxCy) <= 0.16 && (xOverlaps || Math.abs(sigCx - boxCx) <= 0.2);
+        });
+      if (coveredBySignature) continue;
+
+      missingSigBoxes.push(box);
     }
     if (missingSigBoxes.length > 0) {
       checks.push({
         checkKey: "missing_signature",
         status: CheckStatus.missing,
         confidence: null,
-        reason: `Signature or hospital stamp line appears unsigned or unfilled (${missingSigBoxes.length} location(s)).`,
-        boxes: missingSigBoxes.slice(0, 6),
+        reason: `Signature or hospital stamp line appears unsigned or unfilled (${missingSigBoxes.length} location(s) across pages).`,
+        boxes: missingSigBoxes.slice(0, 12),
         expectedRegion: null,
         ruleVersion,
         modelVersion: "deterministic-rules-v1",

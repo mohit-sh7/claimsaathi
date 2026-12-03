@@ -32,6 +32,7 @@ export interface StoredAuthSession {
 
 export interface HighlightBoxDto {
   id?: string;
+  checkKey?: string;
   label?: string;
   title?: string;
   status?: 'pass' | 'warning' | 'error' | 'info' | string;

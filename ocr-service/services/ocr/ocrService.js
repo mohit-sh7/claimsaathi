@@ -1,8 +1,9 @@
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { detectSignaturesWithPaddle, extractTextWithPaddle } from "./paddleService.js";
+import { detectSignaturesWithSharpInk } from "./inkSignatureDetector.js";
 import { extractTextWithTesseract } from "./tesseractService.js";
 import { extractTextWithOllamaVision } from "./ollamaVisionService.js";
 import { extractTextWithGoogleVision } from "./googleVisionService.js";
@@ -151,8 +152,26 @@ function clampAndScaleSignatures(signatures, srcWidth, srcHeight, dstWidth, dstH
     .filter(Boolean);
 }
 
-async function runPageSignatureDetection(input, sigConfig, options = {}, targetDims = null) {
-  const detectFn = options.signatureDetector ?? detectSignaturesWithPaddle;
+async function runPageSignatureDetection(input, sigConfig, options = {}, targetDims = null, pageLines = []) {
+  const requestedBackend = (process.env.OCR_SIGNATURE_BACKEND ?? "auto").trim().toLowerCase();
+  const modelPath = process.env.OCR_SIGNATURE_MODEL_PATH?.trim() || "models/signature-detector/model.onnx";
+  const resolvedModelPath = path.isAbsolute(modelPath) ? modelPath : path.resolve(process.cwd(), modelPath);
+  const useInkFallback =
+    !options.signatureDetector &&
+    (requestedBackend === "ink" || (requestedBackend === "auto" && !existsSync(resolvedModelPath)));
+
+  const detectFn =
+    options.signatureDetector ??
+    (useInkFallback
+      ? (imgInput, opts) =>
+          detectSignaturesWithSharpInk(imgInput, {
+            ...opts,
+            lines: pageLines,
+            pageWidth: targetDims?.width ?? null,
+            pageHeight: targetDims?.height ?? null,
+          })
+      : detectSignaturesWithPaddle);
+
   const raw = await withProgress(options, "Signature detection", () =>
     detectFn(input, {
       minConfidence: sigConfig.minConfidence,
@@ -456,10 +475,16 @@ export async function extractText(imagePath, options = {}) {
     try {
       // Feed an in-memory RGB PNG matching activeImagePath's exact dimensions/padding so faint/blue ink isn't washed out by grayscale+normalize.
       const sigInput = await preprocessImageToBuffer(imagePath, { color: true }).catch(() => activeImagePath);
-      const det = await runPageSignatureDetection(sigInput, sigConfig, options, {
-        width: imageWidth,
-        height: imageHeight,
-      });
+      const det = await runPageSignatureDetection(
+        sigInput,
+        sigConfig,
+        options,
+        {
+          width: imageWidth,
+          height: imageHeight,
+        },
+        cleaned.lines ?? [],
+      );
       const pageSignatures = det.signatures.map((s) => (isPdfPage ? s : { page: 1, ...s }));
       return {
         ...withDimensions,
@@ -559,10 +584,16 @@ export async function extractDocument(filePath, options = {}) {
             try {
               const rasterBuffer = await signatureRasterizer.getPageBuffer(entry.page);
               const rasterMeta = await sharp(rasterBuffer).metadata();
-              const det = await runPageSignatureDetection(rasterBuffer, sigConfig, pageOptions, {
-                width: pageResult.pageWidth ?? rasterMeta.width,
-                height: pageResult.pageHeight ?? rasterMeta.height,
-              });
+              const det = await runPageSignatureDetection(
+                rasterBuffer,
+                sigConfig,
+                pageOptions,
+                {
+                  width: pageResult.pageWidth ?? rasterMeta.width,
+                  height: pageResult.pageHeight ?? rasterMeta.height,
+                },
+                pageResult.lines ?? [],
+              );
               pageResult.signatures = det.signatures;
               if (det.signatureModel) signatureModel = det.signatureModel;
             } catch {
