@@ -29,55 +29,6 @@ services:
       retries: 10
     restart: unless-stopped
 
-  minio:
-    image: quay.io/minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-minioadmin123}
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    volumes:
-      - minio_data:/data
-    restart: unless-stopped
-
-  backend:
-    build:
-      context: ./backend
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    ports:
-      - "4000:4000"
-    environment:
-      NODE_ENV: production
-      PORT: 4000
-      DATABASE_URL: postgresql://claimsaathi:${POSTGRES_PASSWORD:-claimsaathi_dev_pw}@postgres:5432/claimsaathi?schema=public
-      REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
-      OCR_SERVICE_URL: http://ocr-service:3000
-      OCR_API_KEY: ${OCR_API_KEY:-change-me-shared-ocr-secret}
-      OCR_REQUEST_TIMEOUT_MS: 180000
-      OCR_QUEUE_CONCURRENCY: 1
-      OCR_CIRCUIT_THRESHOLD: 3
-      OCR_CIRCUIT_COOLDOWN_MS: 15000
-      OCR_UNAVAILABLE_RETRY_DELAY_MS: 15000
-      OCR_MAX_UNAVAILABLE_DEFERS: 20
-      SIGNATURE_CHECK_ENABLED: ${SIGNATURE_CHECK_ENABLED:-true}
-      STORAGE_DRIVER: s3
-      S3_ENDPOINT: http://minio:9000
-      S3_REGION: ap-south-1
-      S3_BUCKET: claimsaathi-private
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-minioadmin}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-minioadmin123}
-      S3_FORCE_PATH_STYLE: "true"
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash-lite}
-    restart: unless-stopped
-
   # Internal-only OCR microservice (reachable ONLY on the private Docker network)
   ocr-service:
     build:
@@ -110,8 +61,65 @@ services:
       retries: 5
     restart: unless-stopped
 
+  backend:
+    build:
+      context: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ocr-service:
+        condition: service_healthy
+    env_file:
+      - path: ./backend/.env
+        required: false
+    ports:
+      - "4000:4000"
+    volumes:
+      - vault_data:/app/vault
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      DATABASE_URL: postgresql://claimsaathi:${POSTGRES_PASSWORD:-claimsaathi_dev_pw}@postgres:5432/claimsaathi?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      OCR_SERVICE_URL: http://ocr-service:3000
+      OCR_API_KEY: ${OCR_API_KEY:-change-me-shared-ocr-secret}
+      OCR_REQUEST_TIMEOUT_MS: 180000
+      OCR_QUEUE_CONCURRENCY: 1
+      OCR_CIRCUIT_THRESHOLD: 3
+      OCR_CIRCUIT_COOLDOWN_MS: 15000
+      OCR_UNAVAILABLE_RETRY_DELAY_MS: 15000
+      OCR_MAX_UNAVAILABLE_DEFERS: 20
+      SIGNATURE_CHECK_ENABLED: ${SIGNATURE_CHECK_ENABLED:-true}
+      STORAGE_DRIVER: local
+      LOCAL_STORAGE_DIR: /app/vault
+      LOCAL_STORAGE_ENC_KEY: ${LOCAL_STORAGE_ENC_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 10
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ""
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "5173:80"
+    restart: unless-stopped
+
 volumes:
   pg_data:
   redis_data:
-  minio_data:
+  vault_data:
   paddle_models:

@@ -16,6 +16,9 @@
     "test:all": "npm run test:backend && npm run test:ocr",
     "prisma:generate": "npm --prefix backend run prisma:generate",
     "prisma:migrate": "npm --prefix backend run prisma:migrate",
-    "prisma:seed": "npm --prefix backend run prisma:seed"
+    "prisma:seed": "npm --prefix backend run prisma:seed",
+    "docker:up": "docker compose up --build -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f"
   }
 }

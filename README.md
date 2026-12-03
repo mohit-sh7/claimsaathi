@@ -9,6 +9,7 @@
 [![OCR Service](https://img.shields.io/badge/OCR-PaddleOCR_%2B_ONNX_Signature-FF6F00?logo=python&logoColor=white)](./ocr-service)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](./docker-compose.yml)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)](./docker-compose.yml)
+[![Docker Compose](https://img.shields.io/badge/Docker-Full_Stack_Compose-2496ED?logo=docker&logoColor=white)](./docker-compose.yml)
 
 </div>
 
@@ -20,20 +21,21 @@
 
 ```text
 claimsaathi/
-├── frontend/       # React 19 + TypeScript + Vite web application (Port 5173)
-├── backend/        # Express + Prisma + PostgreSQL + BullMQ API & worker (Port 4000)
-├── ocr-service/    # Decoupled OCR + ONNX signature detection microservice (Port 3000)
+├── frontend/       # React 19 + Vite web app + Nginx proxy Dockerfile (Port 5173)
+├── backend/        # Express + Prisma + PostgreSQL + BullMQ API & worker Dockerfile (Port 4000)
+├── ocr-service/    # Decoupled OCR + ONNX signature detection microservice Dockerfile (Port 3000)
 ├── docs/           # Cross-service technical & privacy architecture docs
-├── docker-compose.yml
-└── package.json    # Root orchestration scripts
+├── docker-compose.yml  # Full-stack 5-container orchestration (one-command startup)
+├── render.yaml         # Render Blueprint for cloud deployment
+└── package.json        # Root orchestration & Docker helper scripts
 ```
 
 ```mermaid
 flowchart LR
-    Browser["Web App<br/>frontend/ (:5173)"] -->|"Vite Proxy / REST + JWT"| API["Main Backend<br/>backend/ (:4000)"]
+    Browser["Web App<br/>frontend/ Nginx (:5173)"] -->|"/api Proxy / REST + JWT"| API["Main Backend<br/>backend/ (:4000)"]
     API --> PG[("PostgreSQL 16")]
     API --> Redis[("Redis 7<br/>OTPs + BullMQ")]
-    API --> Vault[("AES-256 Storage<br/>Local Vault / MinIO")]
+    API --> Vault[("AES-256-GCM Vault<br/>Docker Volume / S3")]
     API -->|"BullMQ Async Job<br/>domainPrecheck=medical"| OCR["OCR Microservice<br/>ocr-service/ (:3000)"]
     OCR -->|"PaddleOCR / Tesseract / Vision<br/>+ ONNX Signature"| API
     API -->|"PII-Masked Prompts Only"| Gemini["Google Gemini API"]
@@ -62,11 +64,34 @@ flowchart LR
 
 ---
 
-## Quick Start (Local Development)
+## Quick Start — One-Command Full-Stack Docker (Recommended)
 
-### 1. Start Infrastructure (PostgreSQL & Redis)
+The entire ClaimSaathi stack (`frontend`, `backend`, `ocr-service`, `postgres`, and `redis`) is containerized in [`docker-compose.yml`](./docker-compose.yml):
+
 ```bash
-docker compose up -d postgres redis minio
+# Optional: copy env template first if you want Gemini / Twilio / Resend / webhook integrations
+cp backend/.env.example backend/.env
+
+# Build and start all 5 containers with one command
+docker compose up --build -d
+# (or: npm run docker:up)
+```
+
+Once healthy:
+- **Web App (Frontend + Nginx `/api` proxy):** `http://localhost:5173`
+- **Backend API & Health Check:** `http://localhost:4000/health`
+- **OCR Microservice:** Internal Docker network only (`http://ocr-service:3000`)
+- **Stop / Tail Logs:** `npm run docker:down` / `npm run docker:logs`
+
+> **Container Persistence & Keys:** Prisma migrations and reference insurer checklists run automatically on backend startup. Uploaded documents are encrypted with AES-256-GCM inside the `vault_data` Docker volume, PaddleOCR weights cache in `paddle_models`, and optional API keys in `backend/.env` (`GEMINI_API_KEY`, `RESEND_API_KEY`, `TWILIO_*`, `MSG91_AUTH_KEY`, `ALERT_WEBHOOK_URL`) are loaded automatically without overriding internal Docker networking.
+
+---
+
+## Manual Local Development (Without Full-Stack Containers)
+
+### 1. Start Databases Only (PostgreSQL & Redis)
+```bash
+docker compose up -d postgres redis
 ```
 
 ### 2. Configure & Install Services
@@ -120,11 +145,9 @@ npm run build:all
 npm run test:all
 ```
 
-Or run the backend stack via Docker Compose:
+### Cloud Deployment (Render Blueprint)
 
-```bash
-docker compose up --build
-```
+[`render.yaml`](./render.yaml) provisions the managed cloud topology (`claimsaathi-web-mohit`, `claimsaathi-api-mohit`, `claimsaathi-ocr-mohit`, `claimsaathi-db`, and `claimsaathi-redis`).
 
 ---
 
