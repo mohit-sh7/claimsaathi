@@ -1,0 +1,108 @@
+databases:
+  - name: claimsaathi-db
+    plan: free
+    region: singapore
+    databaseName: claimsaathi
+    user: claimsaathi
+
+envVarGroups:
+  - name: claimsaathi-shared
+    envVars:
+      - key: OCR_API_KEY
+        generateValue: true
+
+services:
+  - type: keyvalue
+    name: claimsaathi-redis
+    plan: free
+    region: singapore
+    ipAllowList: []
+
+  - type: web
+    name: claimsaathi-ocr-mohit
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: ocr-service
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: claimsaathi-shared
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: OCR_ENABLE_PADDLE
+        value: "false"
+      - key: OCR_ENABLE_SIGNATURE_DETECTOR
+        value: "false"
+      - key: OCR_ENABLE_GOOGLE_VISION
+        value: "false"
+      - key: OCR_ENABLE_OLLAMA_VLM
+        value: "false"
+      - key: OCR_ENABLE_TESTER
+        value: "false"
+      - key: OCR_INCLUDE_BBOX
+        value: "true"
+      - key: OCR_TRUST_PROXY
+        value: "true"
+
+  - type: web
+    name: claimsaathi-api-mohit
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: backend
+    dockerfilePath: Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - fromGroup: claimsaathi-shared
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGIN
+        value: https://claimsaathi-web-mohit.onrender.com
+      - key: DATABASE_URL
+        fromDatabase:
+          name: claimsaathi-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: claimsaathi-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: LOCAL_STORAGE_ENC_KEY
+        generateValue: true
+      - key: STORAGE_DRIVER
+        value: local
+      - key: LOCAL_STORAGE_DIR
+        value: /tmp/claimsaathi-vault
+      - key: SIGNATURE_CHECK_ENABLED
+        value: "false"
+      - key: OCR_SERVICE_URL
+        fromService:
+          type: web
+          name: claimsaathi-ocr-mohit
+          envVarKey: RENDER_EXTERNAL_URL
+
+  - type: web
+    name: claimsaathi-web-mohit
+    runtime: static
+    region: singapore
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: claimsaathi-api-mohit
+          envVarKey: RENDER_EXTERNAL_URL

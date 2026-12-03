@@ -22,7 +22,7 @@ const defaultProtectedProviders = new Set(["ollama-vlm", "google-vision"]);
 
 export function getDefaultProviders() {
   return [
-    ["paddle", extractTextWithPaddle],
+    ...(process.env.OCR_ENABLE_PADDLE !== "false" ? [["paddle", extractTextWithPaddle]] : []),
     ["tesseract", extractTextWithTesseract],
     ...(process.env.OCR_ENABLE_OLLAMA_VLM === "true" ? [["ollama-vlm", extractTextWithOllamaVision]] : []),
     ...(process.env.OCR_ENABLE_GOOGLE_VISION === "true" ? [["google-vision", extractTextWithGoogleVision]] : []),

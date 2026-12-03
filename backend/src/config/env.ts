@@ -23,7 +23,14 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(8).default("dev-change-this-to-a-long-random-secret-in-prod"),
   JWT_EXPIRES_IN: z.string().default("7d"),
 
-  OCR_SERVICE_URL: z.string().default("http://127.0.0.1:3000"),
+  OCR_SERVICE_URL: z
+    .string()
+    .default("http://127.0.0.1:3000")
+    .transform((raw) => {
+      const trimmed = raw.trim();
+      if (/^https?:\/\//i.test(trimmed)) return trimmed;
+      return trimmed.includes(":") ? `http://${trimmed}` : `https://${trimmed}`;
+    }),
   OCR_API_KEY: z.string().default(""),
   OCR_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5000).default(180000),
   OCR_QUEUE_CONCURRENCY: z.coerce.number().int().min(1).default(1),
