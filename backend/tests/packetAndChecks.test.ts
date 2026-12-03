@@ -1,0 +1,176 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "fs/promises";
+import os from "os";
+import path from "path";
+import { CheckStatus } from "@prisma/client";
+import { PDFDocument } from "pdf-lib";
+import { env } from "../src/config/env";
+import { formatDocumentChecksResponse } from "../src/services/signature.service";
+import { buildMistakeHighlightChecks } from "../src/services/highlightBoxes.service";
+import { compileClaimPacketPdf } from "../src/services/packet.service";
+import { uploadEncryptedObject } from "../src/services/storage.service";
+
+test("W7: formatDocumentChecksResponse returns normalized boxes and expectedRegion cleanly", () => {
+  const formatted = formatDocumentChecksResponse("doc_123", "discharge_summary", [
+    {
+      checkKey: "signature",
+      status: CheckStatus.found,
+      confidence: 0.91,
+      reason: "Handwritten signature detected on page 2",
+      boxes: [{ page: 2, x: 0.58, y: 0.82, w: 0.22, h: 0.06 }],
+      expectedRegion: null,
+    },
+    {
+      checkKey: "signature",
+      status: CheckStatus.missing,
+      confidence: null,
+      reason: "Nothing detected on the pages checked",
+      boxes: [],
+      expectedRegion: { page: 2, x: 0.45, y: 0.78, w: 0.5, h: 0.19, isDetection: false },
+    },
+  ]);
+
+  assert.equal(formatted.documentId, "doc_123");
+  assert.equal(formatted.docType, "discharge_summary");
+  assert.equal(formatted.checks.length, 2);
+  assert.equal(formatted.checks[0].confidence, 0.91);
+  assert.equal(formatted.checks[1].confidence, null);
+  assert.deepEqual(formatted.checks[1].expectedRegion, {
+    page: 2,
+    x: 0.45,
+    y: 0.78,
+    w: 0.5,
+    h: 0.19,
+    isDetection: false,
+  });
+});
+
+test("Stage 5: compileClaimPacketPdf merges encrypted stored PDFs in insurer checklist order", async () => {
+  const prevDir = env.LOCAL_STORAGE_DIR;
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "claimsaathi-pkt-"));
+  env.LOCAL_STORAGE_DIR = tmpDir;
+
+  try {
+    const doc1 = await PDFDocument.create();
+    doc1.addPage();
+    const doc2 = await PDFDocument.create();
+    doc2.addPage();
+    doc2.addPage();
+
+    await uploadEncryptedObject("test/bill.pdf", Buffer.from(await doc1.save()), "application/pdf");
+    await uploadEncryptedObject("test/discharge.pdf", Buffer.from(await doc2.save()), "application/pdf");
+
+    const mergedBuffer = await compileClaimPacketPdf({
+      claimId: "claim-test-1",
+      insurerCode: "STAR_HEALTH",
+      claimType: "REIMBURSEMENT",
+      packetOrder: ["discharge_summary", "itemized_bill"],
+      documents: [
+        {
+          id: "d-bill",
+          docType: "itemized_bill",
+          originalFilename: "bill.pdf",
+          mimeType: "application/pdf",
+          s3ObjectKey: "test/bill.pdf",
+          pageCount: 1,
+        },
+        {
+          id: "d-dis",
+          docType: "discharge_summary",
+          originalFilename: "discharge.pdf",
+          mimeType: "application/pdf",
+          s3ObjectKey: "test/discharge.pdf",
+          pageCount: 2,
+        },
+      ],
+    });
+
+    const loaded = await PDFDocument.load(mergedBuffer);
+    // 1 cover page + 2 discharge pages + 1 bill page = 4 pages
+    assert.equal(loaded.getPageCount(), 4);
+  } finally {
+    env.LOCAL_STORAGE_DIR = prevDir;
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("Mistake Highlight Boxes: placeholders, non-payables, mismatch, and low-confidence lines emit normalized 0..1 boxes and colors", () => {
+  const checks = buildMistakeHighlightChecks({
+    ocr: {
+      text: "Gloves Disposable\n500\nGrand Total\n1000\nIllegible Scrawl\n[SIGNATURE PLACEHOLDER]",
+      lines: [
+        { text: "Gloves Disposable", confidence: 0.96, bbox: { x0: 50, y0: 200, x1: 300, y1: 230 }, page: 1 },
+        { text: "500", confidence: 0.96, bbox: { x0: 700, y0: 200, x1: 800, y1: 230 }, page: 1 },
+        { text: "Grand Total", confidence: 0.98, bbox: { x0: 50, y0: 500, x1: 240, y1: 530 }, page: 1 },
+        { text: "1000", confidence: 0.98, bbox: { x0: 700, y0: 500, x1: 820, y1: 530 }, page: 1 },
+        { text: "Illegible Scrawl", confidence: 0.38, bbox: { x0: 60, y0: 650, x1: 320, y1: 685 }, page: 1 },
+        { text: "[SIGNATURE PLACEHOLDER]", confidence: 0.99, bbox: { x0: 550, y0: 1100, x1: 880, y1: 1150 }, page: 1 },
+      ],
+      confidence: 0.85,
+      source: "paddle",
+      needsReview: true,
+      reviewReasons: [],
+      imageWidth: 1000,
+      imageHeight: 1400,
+    },
+    pageSizes: [{ page: 1, w: 1000, h: 1400 }],
+    lineItems: [
+      {
+        page: 1,
+        description: "Gloves Disposable",
+        qty: 1,
+        ratePaise: 50000,
+        amountPaise: 50000,
+        minConfidence: 0.96,
+        rowText: "Gloves Disposable | 500",
+      },
+    ],
+    billTotalMismatch: true,
+    nonPayableRules: [
+      {
+        listNumber: 2,
+        slNo: 1,
+        itemName: "Gloves (Examination / Disposable)",
+        category: "Consumables",
+        keywords: ["gloves"],
+      },
+    ],
+  });
+
+  const keys = checks.map((c) => c.checkKey).sort();
+  assert.deepEqual(keys, ["bill_total_mismatch", "low_confidence_lines", "non_payable_items", "placeholders"]);
+
+  const formatted = formatDocumentChecksResponse(
+    "doc-mistakes",
+    "itemized_bill",
+    [
+      {
+        checkKey: "signature",
+        status: CheckStatus.missing,
+        confidence: null,
+        reason: "No handwritten signature detected",
+        boxes: [],
+        expectedRegion: { page: 1, x: 0.45, y: 0.78, w: 0.5, h: 0.19, isDetection: false },
+      },
+      ...checks,
+    ],
+  );
+
+  // Error boxes sorted ahead of warning boxes; each check carries color & severity metadata
+  assert.equal(formatted.checks[0].color, "red");
+  assert.equal(formatted.checks[0].colorHex, "#EF4444");
+  const nonPayableCheck = formatted.checks.find((c) => c.key === "non_payable_items");
+  assert.equal(nonPayableCheck?.severity, "warning");
+  assert.equal(nonPayableCheck?.color, "amber");
+  assert.equal(nonPayableCheck?.colorHex, "#F59E0B");
+  assert.equal(nonPayableCheck?.boxes.length, 1);
+  // Union of Gloves (x0=50) and 500 (x1=800) across width 1000 -> x=0.05, w=0.75
+  assert.deepEqual(
+    { x: (nonPayableCheck?.boxes[0] as { x: number }).x, w: (nonPayableCheck?.boxes[0] as { w: number }).w },
+    { x: 0.05, w: 0.75 },
+  );
+
+  assert.equal(formatted.highlightBoxes.length, 5);
+  assert.equal(formatted.highlightBoxes[0].severity, "error");
+});

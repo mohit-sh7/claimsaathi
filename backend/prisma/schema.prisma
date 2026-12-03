@@ -1,0 +1,237 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  PATIENT
+  ADMIN
+}
+
+enum ClaimType {
+  CASHLESS
+  REIMBURSEMENT
+}
+
+enum ClaimStatus {
+  DRAFT
+  OCR_PROCESSING
+  ACTION_REQUIRED
+  READY_TO_SUBMIT
+}
+
+enum RoomRentLimitType {
+  pct_si
+  category
+}
+
+enum OcrStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  REUPLOAD_REQUIRED
+  FAILED
+}
+
+enum CheckStatus {
+  found
+  uncertain
+  missing
+  not_checked
+  not_applicable
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String?  @unique
+  phone        String?  @unique
+  name         String
+  passwordHash String   @map("password_hash")
+  role         UserRole @default(PATIENT)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  policies Policy[]
+  claims   Claim[]
+  alerts   Alert[]
+
+  @@map("users")
+}
+
+model Policy {
+  id                 String            @id @default(uuid()) @db.Uuid
+  userId             String            @map("user_id") @db.Uuid
+  insurerCode        String            @map("insurer_code")
+  policyNumberMasked String?           @map("policy_number_masked")
+  sumInsuredPaise    BigInt            @map("sum_insured")
+  inceptionDate      DateTime          @map("inception_date") @db.Date
+  roomRentLimitType  RoomRentLimitType @default(pct_si) @map("room_rent_limit_type")
+  roomRentCapPaise   BigInt            @map("room_rent_cap")
+  copayPct           Decimal           @default(0) @map("copay_pct") @db.Decimal(5, 2)
+  deductiblePaise    BigInt            @default(0) @map("deductible")
+  subLimitsJson      Json              @default("{}") @map("sub_limits_json")
+  waitingPeriodsJson Json              @default("{\"initialDays\":30,\"namedAilmentMonths\":24,\"pedMonths\":36}") @map("waiting_periods_json")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz()
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  claims Claim[]
+
+  @@index([userId])
+  @@map("policies")
+}
+
+model InsurerChecklist {
+  id                  String    @id @default(uuid()) @db.Uuid
+  insurerCode         String    @map("insurer_code")
+  insurerName         String    @map("insurer_name")
+  claimType           ClaimType @map("claim_type")
+  ruleVersion         String    @default("v1.0") @map("rule_version")
+  // Array of objects:
+  // { docType, label, required, order, requiredKeywords: string[], requireSignature: boolean, pagesToCheck: 'any'|'first'|'last', foundMinConfidence: number, expectedRegion?: { page, x, y, w, h } }
+  requiredDocsJson    Json      @map("required_docs_json")
+  packetOrderJson     Json      @map("packet_order_json")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@unique([insurerCode, claimType])
+  @@map("insurer_checklists")
+}
+
+model IrdaiNonPayable {
+  id          String   @id @default(uuid()) @db.Uuid
+  listNumber  Int      @map("list_number") // Annexure I List I, II, III, or IV
+  slNo        Int      @map("sl_no")
+  itemName    String   @map("item_name")
+  category    String
+  keywords    String[] // Normalized keywords/aliases for deterministic matching
+  regexPattern String? @map("regex_pattern")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@unique([listNumber, slNo])
+  @@map("irdai_non_payables")
+}
+
+model Claim {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @map("user_id") @db.Uuid
+  policyId      String?     @map("policy_id") @db.Uuid
+  insurerCode   String      @map("insurer_code")
+  claimType     ClaimType   @default(REIMBURSEMENT) @map("claim_type")
+  status        ClaimStatus @default(DRAFT)
+  hospitalName  String?     @map("hospital_name")
+  admissionDate DateTime?   @map("admission_date") @db.Date
+  dischargeDate DateTime?   @map("discharge_date") @db.Date
+  diagnosis     String?
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz()
+
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  policy    Policy?         @relation(fields: [policyId], references: [id], onDelete: SetNull)
+  documents ClaimDocument[]
+  audits    ClaimAudit[]
+  alerts    Alert[]
+
+  @@index([userId])
+  @@map("claims")
+}
+
+model ClaimDocument {
+  id               String    @id @default(uuid()) @db.Uuid
+  claimId          String    @map("claim_id") @db.Uuid
+  s3ObjectKey      String    @map("s3_object_key")
+  originalFilename String    @map("original_filename")
+  mimeType         String    @map("mime_type")
+  fileSizeBytes    Int       @map("file_size_bytes")
+  docType          String    @default("unknown") @map("doc_type")
+  version          Int       @default(1)
+  ocrStatus        OcrStatus @default(PENDING) @map("ocr_status")
+  ocrSource        String?   @map("ocr_source")
+  confidence       Decimal?  @db.Decimal(4, 3)
+  pageCount        Int       @default(1) @map("page_count")
+  needsReview      Boolean   @default(false) @map("needs_review")
+  reviewReasons    Json      @default("[]") @map("review_reasons")
+  extractedJson    Json      @default("{}") @map("extracted_json")
+  // W3: { signatures:[{page,x,y,w,h,confidence}], signalsRan:{...}, pageSizes:[{page,w,h}] }
+  ocrSignals       Json?     @map("ocr_signals")
+  userConfirmed    Boolean   @default(false) @map("user_confirmed")
+  errorCode        String?   @map("error_code")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+
+  claim  Claim           @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  checks DocumentCheck[]
+  alerts Alert[]
+
+  @@index([claimId])
+  @@map("claim_documents")
+}
+
+model DocumentCheck {
+  id              String      @id @default(uuid()) @db.Uuid
+  claimDocumentId String      @map("claim_document_id") @db.Uuid
+  checkKey        String      @map("check_key") // 'signature' (later: 'stamp', 'quality', ...)
+  status          CheckStatus
+  confidence      Decimal?    @db.Decimal(4, 3)
+  boxes           Json        @default("[]") // [{page,x,y,w,h}] fractions 0..1
+  expectedRegion  Json?       @map("expected_region")
+  reason          String?
+  ruleVersion     String?     @map("rule_version")
+  modelVersion    String?     @map("model_version")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz()
+
+  claimDocument ClaimDocument @relation(fields: [claimDocumentId], references: [id], onDelete: Cascade)
+
+  @@index([claimDocumentId, checkKey])
+  @@map("document_checks")
+}
+
+model ClaimAudit {
+  id                       String   @id @default(uuid()) @db.Uuid
+  claimId                  String   @map("claim_id") @db.Uuid
+  totalBilledPaise         BigInt   @default(0) @map("total_billed_paise")
+  nonPayableDeductionPaise BigInt   @default(0) @map("non_payable_deduction_paise")
+  roomRentDeductionPaise   BigInt   @default(0) @map("room_rent_deduction_paise")
+  copayDeductionPaise      BigInt   @default(0) @map("copay_deduction_paise")
+  estimatedPayablePaise    BigInt   @default(0) @map("estimated_payable_paise")
+  missingChecklistJson     Json     @default("[]") @map("missing_checklist_json")
+  legibilityAlertsJson     Json     @default("[]") @map("legibility_alerts_json")
+  nonPayableItemsJson      Json     @default("[]") @map("non_payable_items_json")
+  waitingPeriodAlertsJson  Json     @default("[]") @map("waiting_period_alerts_json")
+  grievanceSummary         String?  @map("grievance_summary")
+  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  claim Claim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId])
+  @@map("claim_audits")
+}
+
+model Alert {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  claimId         String    @map("claim_id") @db.Uuid
+  claimDocumentId String?   @map("claim_document_id") @db.Uuid
+  documentVersion Int       @default(1) @map("document_version")
+  alertKey        String    @map("alert_key") // e.g. signature_missing, legibility_reupload, checklist_missing
+  channel         String    @default("IN_APP") // IN_APP, SMS, WHATSAPP, EMAIL, WEBHOOK
+  severity        String    @default("ACTION_REQUIRED")
+  title           String
+  message         String
+  delivered       Boolean   @default(true)
+  readAt          DateTime? @map("read_at") @db.Timestamptz()
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  claim         Claim          @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  claimDocument ClaimDocument? @relation(fields: [claimDocumentId], references: [id], onDelete: SetNull)
+
+  // W8: Alert deduplication - send once per document version per alertKey
+  @@unique([claimDocumentId, documentVersion, alertKey])
+  @@index([userId, readAt])
+  @@map("alerts")
+}

@@ -1,0 +1,11 @@
+node_modules/
+.venv/
+.env
+credentials/google-credentials.json
+uploads/*
+!uploads/.gitkeep
+processed/*
+!processed/.gitkeep
+models/
+*.onnx
+*.log

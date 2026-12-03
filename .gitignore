@@ -1,0 +1,36 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+coverage/
+
+# Python virtual environments & bytecode
+.venv/
+__pycache__/
+*.py[cod]
+
+# Environment files & credentials (never commit secrets)
+.env
+.env.local
+.env.*.local
+!.env.example
+ocr-service/credentials/google-credentials.json
+
+# Encrypted local uploads, runtime folders & temp files
+.local-encrypted-storage/
+backend/.local-encrypted-storage/
+ocr-service/uploads/*
+!ocr-service/uploads/.gitkeep
+ocr-service/processed/*
+!ocr-service/processed/.gitkeep
+tmp/
+
+# Large binary models (>100 MB exceeds GitHub limit)
+ocr-service/models/
+*.onnx
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

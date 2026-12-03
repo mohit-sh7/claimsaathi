@@ -1,0 +1,21 @@
+{
+  "name": "claimsaathi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ClaimSaathi Monorepo — Frontend, Express/Prisma Backend, and OCR + Signature Microservice",
+  "scripts": {
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:ocr": "npm --prefix ocr-service start",
+    "lint:frontend": "npm --prefix frontend run lint",
+    "build:frontend": "npm --prefix frontend run build",
+    "build:backend": "npm --prefix backend run build",
+    "build:all": "npm run build:backend && npm run lint:frontend && npm run build:frontend",
+    "test:backend": "npx --prefix backend tsx --test --test-concurrency=1 backend/tests/*.test.ts",
+    "test:ocr": "npm --prefix ocr-service test",
+    "test:all": "npm run test:backend && npm run test:ocr",
+    "prisma:generate": "npm --prefix backend run prisma:generate",
+    "prisma:migrate": "npm --prefix backend run prisma:migrate",
+    "prisma:seed": "npm --prefix backend run prisma:seed"
+  }
+}

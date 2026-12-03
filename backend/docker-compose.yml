@@ -1,0 +1,117 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: claimsaathi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-claimsaathi_dev_pw}
+      POSTGRES_DB: claimsaathi
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U claimsaathi"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  minio:
+    image: quay.io/minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-minioadmin123}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+
+  main-backend:
+    build: .
+    # Decoupled from claimsaathi-ocr startup so editing/restarting OCR never shuts down or blocks Main Backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "4000:4000"
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://claimsaathi:${POSTGRES_PASSWORD:-claimsaathi_dev_pw}@postgres:5432/claimsaathi?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      OCR_SERVICE_URL: http://claimsaathi-ocr:3000
+      OCR_API_KEY: ${OCR_API_KEY:-change-me-shared-ocr-secret}
+      OCR_REQUEST_TIMEOUT_MS: 180000
+      OCR_QUEUE_CONCURRENCY: 1
+      OCR_CIRCUIT_THRESHOLD: 3
+      OCR_CIRCUIT_COOLDOWN_MS: 15000
+      OCR_UNAVAILABLE_RETRY_DELAY_MS: 15000
+      OCR_MAX_UNAVAILABLE_DEFERS: 20
+      SIGNATURE_CHECK_ENABLED: ${SIGNATURE_CHECK_ENABLED:-true}
+      STORAGE_DRIVER: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ap-south-1
+      S3_BUCKET: claimsaathi-private
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-minioadmin}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-minioadmin123}
+      S3_FORCE_PATH_STYLE: "true"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+    restart: unless-stopped
+
+  # Internal-only OCR microservice (ports omitted intentionally so it is reachable ONLY on the private Docker network)
+  claimsaathi-ocr:
+    build:
+      context: ${OCR_BUILD_CONTEXT:-../ocr-service}
+    environment:
+      PORT: 3000
+      OCR_ENABLE_TESTER: "false"
+      OCR_API_KEY: ${OCR_API_KEY:-change-me-shared-ocr-secret}
+      OCR_INCLUDE_BBOX: "true"
+      OCR_ENABLE_GOOGLE_VISION: ${OCR_ENABLE_GOOGLE_VISION:-false}
+      OCR_ESCALATE_REVIEW_TO_GOOGLE_VISION: ${OCR_ESCALATE_REVIEW_TO_GOOGLE_VISION:-true}
+      OCR_ENABLE_OLLAMA_VLM: "false"
+      OCR_ENABLE_SIGNATURE_DETECTOR: ${OCR_ENABLE_SIGNATURE_DETECTOR:-true}
+      OCR_SIGNATURE_MODEL_PATH: ${OCR_SIGNATURE_MODEL_PATH:-/app/models/signature-detector/model.onnx}
+      OCR_SIGNATURE_MIN_CONFIDENCE: ${OCR_SIGNATURE_MIN_CONFIDENCE:-0.5}
+      OCR_SIGNATURE_NMS_IOU: ${OCR_SIGNATURE_NMS_IOU:-0.45}
+      OCR_SIGNATURE_TILING: ${OCR_SIGNATURE_TILING:-auto}
+      OCR_SIGNATURE_MAX_PAGES: ${OCR_SIGNATURE_MAX_PAGES:-30}
+      PADDLE_MODEL_PROFILE: fast
+      PADDLE_CPU_THREADS: 8
+    volumes:
+      - paddle_models:/home/appuser/.paddlex
+      - ${OCR_BUILD_CONTEXT:-../ocr-service}/models/signature-detector:/app/models/signature-detector:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m,mode=1777
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  pg_data:
+  redis_data:
+  minio_data:
+  paddle_models:

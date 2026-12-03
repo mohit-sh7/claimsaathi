@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ClaimSaathi OCR — Tester</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #0b1220;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #0ea5e9;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 1.35rem; font-weight: 700; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 2px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.ok { background: var(--ok); }
+    .dot.err { background: var(--err); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 28px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      background: var(--surface-2);
+    }
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+    }
+    .dropzone strong { color: var(--accent); }
+    .file-meta {
+      margin-top: 10px;
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      margin-top: 14px;
+    }
+    label.check {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    input[type="password"], input[type="text"] {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.88rem;
+      min-width: 220px;
+    }
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 9px 16px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent-2);
+      color: #fff;
+    }
+    button.primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    button.secondary {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .metric {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+    .metric-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .metric-value { font-size: 1.05rem; font-weight: 700; margin-top: 2px; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .badge.ok { background: rgba(34, 197, 94, 0.15); color: #86efac; }
+    .badge.warn { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+    .badge.err { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+    .tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+    .tab-buttons { display: flex; gap: 6px; }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      padding: 6px 12px;
+      font-size: 0.86rem;
+    }
+    .tab-btn.active {
+      color: var(--text);
+      background: var(--surface-2);
+      border-color: var(--border);
+    }
+    pre {
+      margin: 0;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      overflow: auto;
+      max-height: 480px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 0.86rem;
+    }
+    .table-wrap {
+      overflow: auto;
+      max-height: 480px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+      background: var(--surface-2);
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .preview-wrap {
+      margin-top: 12px;
+      display: none;
+      align-items: center;
+      gap: 12px;
+    }
+    .preview-wrap img {
+      max-height: 110px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .error-box {
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 14px;
+      font-size: 0.9rem;
+      display: none;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>ClaimSaathi OCR Tester</h1>
+        <div class="subtitle">Drop a PDF, PNG, JPEG, TIFF, or WebP document to test <code>POST /api/ocr</code></div>
+      </div>
+      <div class="pill" id="healthPill">
+        <span class="dot" id="healthDot"></span>
+        <span id="healthText">Checking service...</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload document">
+        <div><strong>Drop file here</strong> or click to browse</div>
+        <div class="subtitle">Accepted: PDF, PNG, JPEG, TIFF, WebP (up to 25 MB default)</div>
+        <div class="file-meta hidden" id="fileMeta"></div>
+        <input type="file" id="fileInput" class="hidden" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.webp,application/pdf,image/*" />
+      </div>
+
+      <div class="preview-wrap" id="previewWrap">
+        <img id="previewImg" alt="Selected image preview" />
+        <div class="subtitle" id="previewCaption"></div>
+      </div>
+
+      <div class="controls">
+        <label class="check">
+          <input type="checkbox" id="includeBbox" checked />
+          Include bounding boxes (<code>?includeBbox=true</code>)
+        </label>
+        <label class="check">
+          <input type="checkbox" id="detectSignatures" />
+          Detect signatures (<code>?detectSignatures=true</code>)
+        </label>
+        <input type="password" id="apiKey" placeholder="Optional x-api-key (if OCR_API_KEY set)" autocomplete="off" />
+        <button class="primary" id="runBtn" disabled>Run OCR</button>
+        <button class="secondary" id="clearBtn" type="button">Clear</button>
+      </div>
+    </section>
+
+    <div class="error-box" id="errorBox"></div>
+
+    <section class="card hidden" id="resultCard">
+      <div class="metrics" id="metrics"></div>
+
+      <div class="tabs">
+        <div class="tab-buttons">
+          <button class="tab-btn active" data-tab="text">Extracted Text</button>
+          <button class="tab-btn" data-tab="lines">Lines &amp; BBox</button>
+          <button class="tab-btn" data-tab="signatures">Signatures</button>
+          <button class="tab-btn" data-tab="json">Raw JSON</button>
+        </div>
+        <button class="secondary" id="copyBtn" type="button">Copy Active Output</button>
+      </div>
+
+      <pre id="tabText"></pre>
+      <div class="table-wrap hidden" id="tabLines">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Page</th>
+              <th>Text</th>
+              <th>Confidence</th>
+              <th>BBox</th>
+            </tr>
+          </thead>
+          <tbody id="linesBody"></tbody>
+        </table>
+      </div>
+      <div class="table-wrap hidden" id="tabSignatures">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Page</th>
+              <th>Confidence</th>
+              <th>BBox</th>
+            </tr>
+          </thead>
+          <tbody id="signaturesBody"></tbody>
+        </table>
+      </div>
+      <pre class="hidden" id="tabJson"></pre>
+    </section>
+  </div>
+
+  <script>
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const fileMeta = document.getElementById("fileMeta");
+    const previewWrap = document.getElementById("previewWrap");
+    const previewImg = document.getElementById("previewImg");
+    const previewCaption = document.getElementById("previewCaption");
+    const includeBbox = document.getElementById("includeBbox");
+    const detectSignatures = document.getElementById("detectSignatures");
+    const apiKeyInput = document.getElementById("apiKey");
+    const runBtn = document.getElementById("runBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const errorBox = document.getElementById("errorBox");
+    const resultCard = document.getElementById("resultCard");
+    const metricsEl = document.getElementById("metrics");
+    const tabText = document.getElementById("tabText");
+    const tabLines = document.getElementById("tabLines");
+    const linesBody = document.getElementById("linesBody");
+    const tabSignatures = document.getElementById("tabSignatures");
+    const signaturesBody = document.getElementById("signaturesBody");
+    const tabJson = document.getElementById("tabJson");
+    const copyBtn = document.getElementById("copyBtn");
+    const healthDot = document.getElementById("healthDot");
+    const healthText = document.getElementById("healthText");
+
+    let selectedFile = null;
+    let lastPayload = null;
+    let activeTab = "text";
+    let previewUrl = null;
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) throw new Error("Unhealthy");
+        const data = await res.json();
+        healthDot.className = "dot ok";
+        healthText.textContent = `${data.service || "claimsaathi-ocr"}: ${data.status || "ok"}`;
+      } catch {
+        healthDot.className = "dot err";
+        healthText.textContent = "Service unreachable";
+      }
+    }
+
+    function setFile(file) {
+      selectedFile = file || null;
+      errorBox.style.display = "none";
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        previewUrl = null;
+      }
+      if (!selectedFile) {
+        fileMeta.classList.add("hidden");
+        previewWrap.style.display = "none";
+        runBtn.disabled = true;
+        return;
+      }
+      const sizeKb = (selectedFile.size / 1024).toFixed(1);
+      fileMeta.textContent = `${selectedFile.name} (${sizeKb} KB, ${selectedFile.type || "unknown type"})`;
+      fileMeta.classList.remove("hidden");
+      runBtn.disabled = false;
+
+      if (selectedFile.type.startsWith("image/")) {
+        previewUrl = URL.createObjectURL(selectedFile);
+        previewImg.src = previewUrl;
+        previewCaption.textContent = "Image preview";
+        previewWrap.style.display = "flex";
+      } else {
+        previewWrap.style.display = "none";
+      }
+    }
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+    fileInput.addEventListener("change", () => setFile(fileInput.files[0]));
+
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files?.length) setFile(e.dataTransfer.files[0]);
+    });
+
+    clearBtn.addEventListener("click", () => {
+      fileInput.value = "";
+      setFile(null);
+      resultCard.classList.add("hidden");
+      lastPayload = null;
+    });
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        tabText.classList.toggle("hidden", activeTab !== "text");
+        tabLines.classList.toggle("hidden", activeTab !== "lines");
+        tabSignatures.classList.toggle("hidden", activeTab !== "signatures");
+        tabJson.classList.toggle("hidden", activeTab !== "json");
+      });
+    });
+
+    copyBtn.addEventListener("click", async () => {
+      if (!lastPayload) return;
+      const content = activeTab === "text" ? (lastPayload.text || "") : JSON.stringify(lastPayload, null, 2);
+      await navigator.clipboard.writeText(content).catch(() => {});
+      const prev = copyBtn.textContent;
+      copyBtn.textContent = "Copied!";
+      setTimeout(() => { copyBtn.textContent = prev; }, 1200);
+    });
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+    }
+
+    function renderResult(data, elapsedMs) {
+      lastPayload = data;
+      resultCard.classList.remove("hidden");
+
+      const confPct = data.confidence != null ? `${(data.confidence * 100).toFixed(1)}%` : "n/a";
+      const reviewBadge = data.needsReview
+        ? `<span class="badge warn">Needs Review</span>`
+        : `<span class="badge ok">Clean</span>`;
+      const reasons = Array.isArray(data.reviewReasons) && data.reviewReasons.length
+        ? data.reviewReasons.join(", ")
+        : "none";
+
+      const metricItems = [
+        { label: "Source", value: escapeHtml(data.source || "unknown") },
+        { label: "Confidence", value: confPct },
+        { label: "Pages / Lines", value: `${data.pageCount ?? 1} / ${(data.lines || []).length}` },
+        { label: "Elapsed", value: `${(elapsedMs / 1000).toFixed(2)}s` },
+        { label: "Review Status", value: `${reviewBadge} <span class="subtitle">(${escapeHtml(reasons)})</span>` },
+      ];
+      if (data.signalsRan) {
+        const sigText = data.signalsRan.signatures
+          ? `${(data.signatures || []).length} found`
+          : `<span class="badge warn">Unavailable</span>`;
+        metricItems.push({ label: "Signatures", value: sigText });
+      }
+      metricsEl.innerHTML = metricItems
+        .map((m) => `<div class="metric"><div class="metric-label">${m.label}</div><div class="metric-value">${m.value}</div></div>`)
+        .join("");
+
+      tabText.textContent = data.text || "(empty text)";
+      tabJson.textContent = JSON.stringify(data, null, 2);
+
+      linesBody.innerHTML = (data.lines || []).map((line, i) => {
+        const conf = line.confidence != null ? `${(line.confidence * 100).toFixed(1)}%` : "n/a";
+        const bbox = line.bbox ? `[${line.bbox.x0}, ${line.bbox.y0}, ${line.bbox.x1}, ${line.bbox.y1}]` : "—";
+        return `<tr>
+          <td>${i + 1}</td>
+          <td>${line.page ?? 1}</td>
+          <td>${escapeHtml(line.text)}</td>
+          <td>${conf}</td>
+          <td><code>${bbox}</code></td>
+        </tr>`;
+      }).join("");
+
+      const sigs = Array.isArray(data.signatures) ? data.signatures : [];
+      if (!data.signalsRan) {
+        signaturesBody.innerHTML = `<tr><td colspan="4" class="subtitle">Signature detection was not requested.</td></tr>`;
+      } else if (!data.signalsRan.signatures) {
+        signaturesBody.innerHTML = `<tr><td colspan="4" class="subtitle">Signature detector unavailable (check OCR_ENABLE_SIGNATURE_DETECTOR and OCR_SIGNATURE_MODEL_PATH).</td></tr>`;
+      } else if (!sigs.length) {
+        signaturesBody.innerHTML = `<tr><td colspan="4" class="subtitle">Detector ran (${escapeHtml(data.signalsRan.signatureModel || "ONNX")}); 0 signatures found.</td></tr>`;
+      } else {
+        signaturesBody.innerHTML = sigs.map((sig, i) => {
+          const conf = sig.confidence != null ? `${(sig.confidence * 100).toFixed(1)}%` : "n/a";
+          const bbox = sig.bbox ? `[${sig.bbox.x0}, ${sig.bbox.y0}, ${sig.bbox.x1}, ${sig.bbox.y1}]` : "—";
+          return `<tr>
+            <td>${i + 1}</td>
+            <td>${sig.page ?? 1}</td>
+            <td>${conf}</td>
+            <td><code>${bbox}</code></td>
+          </tr>`;
+        }).join("");
+      }
+    }
+
+    runBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+      errorBox.style.display = "none";
+      runBtn.disabled = true;
+      runBtn.textContent = "Processing...";
+      const started = performance.now();
+
+      try {
+        const form = new FormData();
+        form.append("file", selectedFile);
+        const headers = {};
+        if (apiKeyInput.value.trim()) {
+          headers["x-api-key"] = apiKeyInput.value.trim();
+        }
+        const params = new URLSearchParams();
+        if (includeBbox.checked) params.set("includeBbox", "true");
+        if (detectSignatures.checked) params.set("detectSignatures", "true");
+        const qs = params.toString() ? `?${params.toString()}` : "";
+        const res = await fetch(`/api/ocr${qs}`, { method: "POST", body: form, headers });
+        const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+        const elapsed = performance.now() - started;
+
+        if (!res.ok) {
+          errorBox.textContent = `HTTP ${res.status}: ${data.error || "Request failed"}`;
+          errorBox.style.display = "block";
+          if (data && "lines" in data) renderResult(data, elapsed);
+          return;
+        }
+        renderResult(data, elapsed);
+      } catch (err) {
+        errorBox.textContent = `Network error: ${err.message}`;
+        errorBox.style.display = "block";
+      } finally {
+        runBtn.disabled = false;
+        runBtn.textContent = "Run OCR";
+      }
+    });
+
+    checkHealth();
+  </script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "documents": [
+    {
+      "image": "../benchmark-documents/sample-01.jpg",
+      "truth": "Paste the manually transcribed ground-truth text for this page.",
+      "fields": {
+        "policyNumber": "CS-0000-0000",
+        "totalAmount": "INR 0"
+      }
+    }
+  ]
+}

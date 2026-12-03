@@ -1,0 +1,14 @@
+node_modules/
+.venv/
+.git/
+.env
+credentials/
+uploads/*
+!uploads/.gitkeep
+processed/*
+!processed/.gitkeep
+testing/
+docs/
+models/
+*.onnx
+*.log

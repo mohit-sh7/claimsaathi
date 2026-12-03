@@ -1,0 +1,47 @@
+{
+  "description": "Small synthetic English OCR benchmark. Ground truth is the authored visible page text; footer labels are excluded.",
+  "documents": [
+    {
+      "name": "policy-summary-clean.png",
+      "kind": "clean scan",
+      "image": "benchmark-documents/policy-summary-clean.png",
+      "language": "English",
+      "truth": "CLAIMSAATHI SAMPLE POLICY SUMMARY\nPolicy number: CS-2048-7316\nMember name: Asha Mehta\nDate of birth: 14 March 1988\nPlan: Health Secure Silver\nCoverage start: 01 January 2026\nCoverage limit: INR 500000\nInsurer: Example Health Insurance\nCustomer care: 1800 555 0142",
+      "fields": {
+        "policyNumber": "CS-2048-7316",
+        "memberName": "Asha Mehta",
+        "dateOfBirth": "14 March 1988",
+        "coverageStart": "01 January 2026",
+        "coverageLimit": "INR 500000"
+      }
+    },
+    {
+      "name": "hospital-bill-clean.png",
+      "kind": "clean scan",
+      "image": "benchmark-documents/hospital-bill-clean.png",
+      "language": "English",
+      "truth": "SAMPLE HOSPITAL - ITEMIZED BILL\nPatient: Rohan Iyer\nAdmission: 12 August 2026\nDischarge: 16 August 2026\nRoom charges: INR 12000\nConsultation: INR 4500\nLaboratory tests: INR 2750\nMedicines: INR 6380\nTotal amount: INR 25630\nBill number: HSP-2608-119",
+      "fields": {
+        "patient": "Rohan Iyer",
+        "admission": "12 August 2026",
+        "discharge": "16 August 2026",
+        "totalAmount": "INR 25630",
+        "billNumber": "HSP-2608-119"
+      }
+    },
+    {
+      "name": "claim-form-phone.jpg",
+      "kind": "phone photo",
+      "image": "benchmark-documents/claim-form-phone.jpg",
+      "language": "English",
+      "truth": "HEALTH INSURANCE CLAIM FORM\nClaim number: CLM-2608-00421\nPolicy number: CS-9921-6305\nPatient name: Kavya Rao\nHospital: Sunrise Sample Hospital\nAdmission date: 21 August 2026\nClaimed amount: INR 48200\nDocuments attached: Bill and discharge summary\nDeclaration: Information provided is correct\nSignature: Kavya Rao",
+      "fields": {
+        "claimNumber": "CLM-2608-00421",
+        "policyNumber": "CS-9921-6305",
+        "patientName": "Kavya Rao",
+        "admissionDate": "21 August 2026",
+        "claimedAmount": "INR 48200"
+      }
+    }
+  ]
+}

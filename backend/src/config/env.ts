@@ -1,0 +1,72 @@
+import dotenv from "dotenv";
+import { z } from "zod";
+
+dotenv.config();
+
+const boolFromEnv = z
+  .union([z.boolean(), z.string()])
+  .transform((val) => {
+    if (typeof val === "boolean") return val;
+    return val.toLowerCase() === "true" || val === "1";
+  });
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().positive().default(4000),
+  CORS_ORIGIN: z.string().default("http://localhost:5173"),
+
+  DATABASE_URL: z
+    .string()
+    .default("postgresql://claimsaathi:claimsaathi_dev_pw@localhost:5433/claimsaathi?schema=public"),
+  REDIS_URL: z.string().default("redis://localhost:6379"),
+
+  JWT_SECRET: z.string().min(8).default("dev-change-this-to-a-long-random-secret-in-prod"),
+  JWT_EXPIRES_IN: z.string().default("7d"),
+
+  OCR_SERVICE_URL: z.string().default("http://127.0.0.1:3000"),
+  OCR_API_KEY: z.string().default(""),
+  OCR_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5000).default(180000),
+  OCR_QUEUE_CONCURRENCY: z.coerce.number().int().min(1).default(1),
+  OCR_CIRCUIT_THRESHOLD: z.coerce.number().int().min(1).default(3),
+  OCR_CIRCUIT_COOLDOWN_MS: z.coerce.number().int().min(1000).default(15000),
+  OCR_UNAVAILABLE_RETRY_DELAY_MS: z.coerce.number().int().min(1000).default(15000),
+  OCR_MAX_UNAVAILABLE_DEFERS: z.coerce.number().int().min(1).default(20),
+
+  // W9 Kill Switch
+  SIGNATURE_CHECK_ENABLED: boolFromEnv.default(true),
+
+  STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+  LOCAL_STORAGE_DIR: z.string().default("./.local-encrypted-storage"),
+  LOCAL_STORAGE_ENC_KEY: z
+    .string()
+    .default("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+  SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+
+  S3_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().default("ap-south-1"),
+  S3_BUCKET: z.string().default("claimsaathi-private"),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_FORCE_PATH_STYLE: boolFromEnv.default(true),
+
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
+
+  ALERT_WEBHOOK_URL: z.string().optional(),
+  TWILIO_ACCOUNT_SID: z.string().optional(),
+  TWILIO_AUTH_TOKEN: z.string().optional(),
+  TWILIO_FROM_NUMBER: z.string().optional(),
+  MSG91_AUTH_KEY: z.string().optional(),
+  MSG91_TEMPLATE_ID: z.string().optional(),
+
+  RESEND_API_KEY: z.string().optional(),
+  RESEND_FROM: z.string().default("ClaimSaathi <onboarding@resend.dev>"),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_SECURE: boolFromEnv.default(false),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_FROM: z.string().optional(),
+});
+
+export const env = envSchema.parse(process.env);
