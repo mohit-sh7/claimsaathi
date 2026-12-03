@@ -90,7 +90,6 @@ services:
   - type: web
     name: claimsaathi-web-mohit
     runtime: static
-    region: singapore
     rootDir: frontend
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
