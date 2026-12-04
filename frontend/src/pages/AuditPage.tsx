@@ -30,7 +30,8 @@ import {
   UploadTermsModal,
   hasAcceptedUploadTerms,
 } from '../components/UploadTermsModal';
-import { downloadPdfFromTextReport } from '../utils/downloadReport';
+import { GeneratedPdfAsset, downloadPdfFromTextReport } from '../utils/downloadReport';
+import { PdfPreviewModal } from '../components/PdfPreviewModal';
 import {
   ClaimTypeCode,
   InsurerCode,
@@ -171,6 +172,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [reportDownloaded, setReportDownloaded] = useState(false);
+  const [previewPdf, setPreviewPdf] = useState<GeneratedPdfAsset | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [termsModalOpen, setTermsModalOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<
@@ -495,8 +497,9 @@ export const AuditPage: React.FC<AuditPageProps> = ({
 
   const handleDownloadReport = async () => {
     if (live.claimId && !usingSample) {
-      const ok = await live.handleDownloadReport();
-      if (ok) {
+      const asset = await live.handleDownloadReport();
+      if (asset) {
+        setPreviewPdf(asset);
         setReportDownloaded(true);
       }
       return;
@@ -518,11 +521,13 @@ export const AuditPage: React.FC<AuditPageProps> = ({
       'ClaimSaathi provides advisory checks only and is not responsible if a claim is delayed or rejected.',
     ];
 
-    downloadPdfFromTextReport(
+    const asset = downloadPdfFromTextReport(
       'ClaimSaathi-Bill-Scan-Report.pdf',
       'CLAIMSAATHI - HOSPITAL BILL SCAN REPORT',
       reportLines
     );
+    live.setLastDownloadedPdf(asset);
+    setPreviewPdf(asset);
     setReportDownloaded(true);
   };
 
@@ -1011,15 +1016,30 @@ export const AuditPage: React.FC<AuditPageProps> = ({
                       }}
                       onConfirmFlagged={() => void live.handleConfirmFlagged()}
                       onDownloadReport={() => void handleDownloadReport()}
-                      onDownloadPacket={() => void live.handleDownloadPacket()}
+                      onDownloadPacket={() => {
+                        void live.handleDownloadPacket().then((asset) => {
+                          if (asset) setPreviewPdf(asset);
+                        });
+                      }}
                       onTriggerReupload={triggerReuploadBrowse}
                     />
                   )}
 
-                  {reportDownloaded && (
-                    <p className="text-xs font-medium text-emerald-700">
-                      Scan report downloaded to your device.
-                    </p>
+                  {(reportDownloaded || live.lastDownloadedPdf) && (
+                    <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-emerald-800">
+                        PDF generated ({live.lastDownloadedPdf?.filename ?? 'report.pdf'}).
+                      </p>
+                      {live.lastDownloadedPdf && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewPdf(live.lastDownloadedPdf)}
+                          className="text-xs font-semibold text-emerald-800 underline hover:text-emerald-950 cursor-pointer"
+                        >
+                          Preview / Direct Save PDF
+                        </button>
+                      )}
+                    </div>
                   )}
 
                   <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
@@ -1219,6 +1239,8 @@ export const AuditPage: React.FC<AuditPageProps> = ({
           setPendingAction(null);
         }}
       />
+
+      <PdfPreviewModal asset={previewPdf} onClose={() => setPreviewPdf(null)} />
     </div>
   );
 };

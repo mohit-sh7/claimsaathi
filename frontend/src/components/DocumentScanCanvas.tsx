@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
   ArrowRight,
   ChevronLeft,
@@ -12,8 +10,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { HighlightBoxDto } from '../lib/api';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+import { loadPdfWithWorkerFallback, pdfjsLib } from '../utils/pdfLoader';
 
 export interface HighlightZone {
   id: string;
@@ -102,6 +99,7 @@ export const DocumentScanCanvas: React.FC<DocumentScanCanvasProps> = ({
   const [pdfPageNumber, setPdfPageNumber] = useState<number>(1);
   const [pdfLoading, setPdfLoading] = useState<boolean>(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfFallbackUrl, setPdfFallbackUrl] = useState<string | null>(null);
   const pdfCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const isPdfFile = Boolean(
@@ -131,21 +129,27 @@ export const DocumentScanCanvas: React.FC<DocumentScanCanvasProps> = ({
       setPdfPageCount(0);
       setPdfPageNumber(1);
       setPdfError(null);
+      setPdfFallbackUrl(null);
       setPdfLoading(false);
       return;
     }
 
     let cancelled = false;
     let loadingTask: pdfjsLib.PDFDocumentLoadingTask | null = null;
+    const fallbackObjectUrl = URL.createObjectURL(file);
 
     const loadPdf = async () => {
       setPdfLoading(true);
       setPdfError(null);
+      setPdfFallbackUrl(null);
       try {
         const buffer = await file.arrayBuffer();
         if (cancelled) return;
-        loadingTask = pdfjsLib.getDocument({ data: buffer });
-        const doc = await loadingTask.promise;
+
+        const loaded = await loadPdfWithWorkerFallback(new Uint8Array(buffer));
+        loadingTask = loaded.task;
+        const doc = loaded.doc;
+
         if (cancelled) {
           await loadingTask.destroy();
           return;
@@ -155,7 +159,8 @@ export const DocumentScanCanvas: React.FC<DocumentScanCanvasProps> = ({
         setPdfPageNumber(1);
       } catch {
         if (!cancelled) {
-          setPdfError('Could not preview this PDF (it may be password-protected). You can still run the scan.');
+          setPdfError('Could not render PDF canvas preview. Showing native PDF fallback below.');
+          setPdfFallbackUrl(fallbackObjectUrl);
           setPdfDoc(null);
           setPdfPageCount(0);
         }
@@ -170,6 +175,7 @@ export const DocumentScanCanvas: React.FC<DocumentScanCanvasProps> = ({
 
     return () => {
       cancelled = true;
+      URL.revokeObjectURL(fallbackObjectUrl);
       if (loadingTask) {
         loadingTask.destroy().catch(() => {});
       }
@@ -414,10 +420,26 @@ export const DocumentScanCanvas: React.FC<DocumentScanCanvasProps> = ({
                 <span>Rendering PDF preview...</span>
               </div>
             ) : pdfError ? (
-              <div className="max-w-xs text-center space-y-2 p-4 bg-white rounded-xl border border-slate-200 text-xs text-slate-600">
-                <FileText className="w-6 h-6 text-slate-400 mx-auto" />
-                <p>{pdfError}</p>
-              </div>
+              pdfFallbackUrl ? (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-2">
+                  <object
+                    data={pdfFallbackUrl}
+                    type="application/pdf"
+                    aria-label={fileName}
+                    className="w-full h-[460px] lg:h-[520px] rounded-lg border border-slate-200 bg-white"
+                  >
+                    <div className="max-w-xs mx-auto text-center space-y-2 p-4 bg-white rounded-xl border border-slate-200 text-xs text-slate-600">
+                      <FileText className="w-6 h-6 text-slate-400 mx-auto" />
+                      <p>Could not preview this PDF (it may be password-protected). You can still run the scan.</p>
+                    </div>
+                  </object>
+                </div>
+              ) : (
+                <div className="max-w-xs text-center space-y-2 p-4 bg-white rounded-xl border border-slate-200 text-xs text-slate-600">
+                  <FileText className="w-6 h-6 text-slate-400 mx-auto" />
+                  <p>{pdfError}</p>
+                </div>
+              )
             ) : (
               <motion.div
                 key={pdfPageNumber}

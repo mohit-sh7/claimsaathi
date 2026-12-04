@@ -16,7 +16,8 @@ import { ClaimOutcomeCard } from './ClaimOutcomeCard';
 import { LiveAuditResultsPanel } from './LiveAuditResultsPanel';
 import { UserProfile } from './AuthModal';
 import { UploadTermsModal, hasAcceptedUploadTerms } from './UploadTermsModal';
-import { downloadPdfFromTextReport } from '../utils/downloadReport';
+import { GeneratedPdfAsset, downloadPdfFromTextReport } from '../utils/downloadReport';
+import { PdfPreviewModal } from './PdfPreviewModal';
 import { getAuthToken, mapInsurerNameToCode } from '../lib/api';
 import { useScanSession } from '../context/ScanSessionContext';
 
@@ -89,6 +90,7 @@ export const AuditModal: React.FC<AuditModalProps> = ({
   const [uploadedFileSize, setUploadedFileSize] = useState<string>('2.4 MB');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [downloadedDocket, setDownloadedDocket] = useState<boolean>(false);
+  const [previewPdf, setPreviewPdf] = useState<GeneratedPdfAsset | null>(null);
   const [termsModalOpen, setTermsModalOpen] = useState<boolean>(false);
   const [pendingAction, setPendingAction] = useState<
     | null
@@ -281,8 +283,9 @@ export const AuditModal: React.FC<AuditModalProps> = ({
 
   const handleDownloadDocket = async () => {
     if (live.claimId && !usingSample) {
-      const ok = await live.handleDownloadReport();
-      if (ok) {
+      const asset = await live.handleDownloadReport();
+      if (asset) {
+        setPreviewPdf(asset);
         setDownloadedDocket(true);
       }
       return;
@@ -305,11 +308,13 @@ export const AuditModal: React.FC<AuditModalProps> = ({
       'ClaimSaathi provides advisory checks only and is not responsible if a claim is delayed or rejected.',
     ];
 
-    downloadPdfFromTextReport(
+    const asset = downloadPdfFromTextReport(
       `ClaimSaathi-TPA-Docket-${selectedInsurer.replace(/\s+/g, '-')}.pdf`,
       'CLAIMSAATHI - IRDAI TPA CLAIM DOCKET SUMMARY',
       reportLines
     );
+    live.setLastDownloadedPdf(asset);
+    setPreviewPdf(asset);
     setDownloadedDocket(true);
   };
 
@@ -536,7 +541,11 @@ export const AuditModal: React.FC<AuditModalProps> = ({
                         }}
                         onConfirmFlagged={() => void live.handleConfirmFlagged()}
                         onDownloadReport={() => void handleDownloadDocket()}
-                        onDownloadPacket={() => void live.handleDownloadPacket()}
+                        onDownloadPacket={() => {
+                          void live.handleDownloadPacket().then((asset) => {
+                            if (asset) setPreviewPdf(asset);
+                          });
+                        }}
                         onTriggerReupload={triggerReuploadBrowse}
                       />
                     )}
@@ -651,14 +660,23 @@ export const AuditModal: React.FC<AuditModalProps> = ({
 
                         {usingSample && (
                           <>
-                            {downloadedDocket && (
-                              <p className="text-[11px] font-medium text-emerald-700">
-                                TPA Claim Docket downloaded.
-                              </p>
+                            {(downloadedDocket || live.lastDownloadedPdf) && (
+                              <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                                <span className="font-medium text-emerald-800">PDF report ready.</span>
+                                {live.lastDownloadedPdf && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewPdf(live.lastDownloadedPdf)}
+                                    className="font-semibold text-emerald-800 underline cursor-pointer"
+                                  >
+                                    Preview / Save PDF
+                                  </button>
+                                )}
+                              </div>
                             )}
                             <button
                               type="button"
-                              onClick={handleDownloadDocket}
+                              onClick={() => void handleDownloadDocket()}
                               className="w-full py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
                             >
                               <Download className="w-3.5 h-3.5" />
@@ -682,6 +700,8 @@ export const AuditModal: React.FC<AuditModalProps> = ({
               setPendingAction(null);
             }}
           />
+
+          <PdfPreviewModal asset={previewPdf} onClose={() => setPreviewPdf(null)} />
         </div>
       )}
     </AnimatePresence>

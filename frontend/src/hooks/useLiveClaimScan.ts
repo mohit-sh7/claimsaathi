@@ -20,6 +20,7 @@ import {
   fetchCompletedClaimBundle,
   pollClaimAndChecklist,
 } from '../lib/claimWorkflow';
+import { GeneratedPdfAsset } from '../utils/downloadReport';
 
 export interface StartLiveScanParams {
   file: File;
@@ -56,6 +57,7 @@ export function useLiveClaimScan(options?: (() => void) | UseLiveClaimScanOption
   const [confirmLoading, setConfirmLoading] = useState<boolean>(false);
   const [reportLoading, setReportLoading] = useState<boolean>(false);
   const [packetLoading, setPacketLoading] = useState<boolean>(false);
+  const [lastDownloadedPdf, setLastDownloadedPdf] = useState<GeneratedPdfAsset | null>(null);
 
   const [qaQuestion, setQaQuestion] = useState<string>('');
   const [qaResponse, setQaResponse] = useState<ClaimQaResponse | null>(null);
@@ -107,6 +109,7 @@ export function useLiveClaimScan(options?: (() => void) | UseLiveClaimScanOption
     setConfirmLoading(false);
     setReportLoading(false);
     setPacketLoading(false);
+    setLastDownloadedPdf(null);
     setQaQuestion('');
     setQaResponse(null);
     setQaError(null);
@@ -367,31 +370,33 @@ export function useLiveClaimScan(options?: (() => void) | UseLiveClaimScanOption
     }
   };
 
-  const handleDownloadReport = async (): Promise<boolean> => {
-    if (!claimId || reportLoading) return false;
+  const handleDownloadReport = async (): Promise<GeneratedPdfAsset | null> => {
+    if (!claimId || reportLoading) return null;
     setReportLoading(true);
     setScanError(null);
     try {
-      await downloadClaimReportPdf(claimId);
-      return true;
+      const asset = await downloadClaimReportPdf(claimId);
+      setLastDownloadedPdf(asset);
+      return asset;
     } catch (err) {
       setScanError(err instanceof ApiError ? err.message : 'Could not generate claim audit report PDF.');
-      return false;
+      return null;
     } finally {
       setReportLoading(false);
     }
   };
 
-  const handleDownloadPacket = async (): Promise<boolean> => {
-    if (!claimId || packetLoading) return false;
+  const handleDownloadPacket = async (): Promise<GeneratedPdfAsset | null> => {
+    if (!claimId || packetLoading) return null;
     setPacketLoading(true);
     setScanError(null);
     try {
-      await downloadClaimPacketPdf(claimId);
-      return true;
+      const asset = await downloadClaimPacketPdf(claimId);
+      setLastDownloadedPdf(asset);
+      return asset;
     } catch (err) {
       setScanError(err instanceof ApiError ? err.message : 'Could not generate claim packet PDF.');
-      return false;
+      return null;
     } finally {
       setPacketLoading(false);
     }
@@ -429,6 +434,8 @@ export function useLiveClaimScan(options?: (() => void) | UseLiveClaimScanOption
     confirmLoading,
     reportLoading,
     packetLoading,
+    lastDownloadedPdf,
+    setLastDownloadedPdf,
     qaQuestion,
     setQaQuestion,
     qaResponse,

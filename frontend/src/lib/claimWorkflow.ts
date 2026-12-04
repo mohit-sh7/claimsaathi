@@ -14,7 +14,11 @@ import {
   getAuthToken,
 } from './api';
 import { HighlightZone, mapHighlightBoxesToZones } from '../components/DocumentScanCanvas';
-import { triggerBlobDownload } from '../utils/downloadReport';
+import {
+  GeneratedPdfAsset,
+  base64ToPdfBlob,
+  triggerBlobDownload,
+} from '../utils/downloadReport';
 
 export interface UploadClaimDocParams {
   existingClaimId?: string | null;
@@ -201,14 +205,48 @@ export async function confirmDocumentDetails(claimId: string, docId: string): Pr
   );
 }
 
-export async function downloadClaimReportPdf(claimId: string): Promise<void> {
-  const blob = await apiBlob(`/api/claims/${encodeURIComponent(claimId)}/report`);
-  triggerBlobDownload(blob, `ClaimSaathi-Audit-Report-${claimId}.pdf`);
+async function fetchAndSavePdf(
+  apiPath: string,
+  defaultFilename: string
+): Promise<GeneratedPdfAsset> {
+  const separator = apiPath.includes('?') ? '&' : '?';
+  let blob: Blob;
+  let filename = defaultFilename;
+
+  try {
+    const res = await apiJson<{
+      filename?: string;
+      base64?: string;
+    }>(`${apiPath}${separator}encoding=base64`);
+    if (res?.base64) {
+      blob = base64ToPdfBlob(res.base64);
+      filename = res.filename || defaultFilename;
+    } else {
+      blob = await apiBlob(apiPath);
+    }
+  } catch (err) {
+    if (err instanceof ApiError && err.status >= 400 && err.status < 500) {
+      throw err;
+    }
+    blob = await apiBlob(apiPath);
+  }
+
+  triggerBlobDownload(blob, filename);
+  return { blob, filename };
 }
 
-export async function downloadClaimPacketPdf(claimId: string): Promise<void> {
-  const blob = await apiBlob(`/api/claims/${encodeURIComponent(claimId)}/packet`);
-  triggerBlobDownload(blob, `ClaimSaathi-Claim-Packet-${claimId}.pdf`);
+export async function downloadClaimReportPdf(claimId: string): Promise<GeneratedPdfAsset> {
+  return fetchAndSavePdf(
+    `/api/claims/${encodeURIComponent(claimId)}/report`,
+    `ClaimSaathi-Audit-Report-${claimId}.pdf`
+  );
+}
+
+export async function downloadClaimPacketPdf(claimId: string): Promise<GeneratedPdfAsset> {
+  return fetchAndSavePdf(
+    `/api/claims/${encodeURIComponent(claimId)}/packet`,
+    `ClaimSaathi-Claim-Packet-${claimId}.pdf`
+  );
 }
 
 export async function askClaimSaathiAi(

@@ -1,3 +1,17 @@
+export interface GeneratedPdfAsset {
+  blob: Blob;
+  filename: string;
+}
+
+export function base64ToPdfBlob(base64: string): Blob {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
 /**
  * Triggers a browser download from a Blob without revoking the object URL
  * synchronously (which can abort slow/deferred browser downloads).
@@ -15,7 +29,44 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(url), 15000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/**
+ * Uses the native File System Access save dialog directly (bypassing browser
+ * download extensions such as expired IDM hooks) when triggered inside a user
+ * click gesture, falling back cleanly to a standard blob anchor download.
+ */
+export async function savePdfBlobDirect(blob: Blob, filename: string): Promise<'picker' | 'anchor'> {
+  const pickerWin = window as unknown as {
+    showSaveFilePicker?: (opts: {
+      suggestedName: string;
+      types: Array<{ description: string; accept: Record<string, string[]> }>;
+    }) => Promise<{
+      createWritable: () => Promise<{ write: (data: Blob) => Promise<void>; close: () => Promise<void> }>;
+    }>;
+  };
+
+  if (typeof pickerWin.showSaveFilePicker === 'function') {
+    try {
+      const handle = await pickerWin.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: 'PDF Document', accept: { 'application/pdf': ['.pdf'] } }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return 'picker';
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') {
+        throw err;
+      }
+      // Fall through to standard anchor download if gesture expired or unsupported
+    }
+  }
+
+  triggerBlobDownload(blob, filename);
+  return 'anchor';
 }
 
 /**
@@ -142,8 +193,14 @@ export function buildSimplePdfReportBytes(title: string, rawLines: string[]): Ui
   return new TextEncoder().encode(pdf);
 }
 
-export function downloadPdfFromTextReport(filename: string, title: string, lines: string[]): void {
+export function downloadPdfFromTextReport(
+  filename: string,
+  title: string,
+  lines: string[]
+): GeneratedPdfAsset {
   const bytes = buildSimplePdfReportBytes(title, lines);
   const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' });
-  triggerBlobDownload(blob, filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
+  const finalName = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
+  triggerBlobDownload(blob, finalName);
+  return { blob, filename: finalName };
 }

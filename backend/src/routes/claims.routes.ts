@@ -587,6 +587,30 @@ claimsRouter.post("/claims/:claimId/audit/run", async (req, res, next) => {
   }
 });
 
+function sendPdfResponse(
+  encoding: unknown,
+  res: {
+    setHeader: (name: string, val: string) => void;
+    json: (body: unknown) => void;
+    send: (body: Buffer) => void;
+  },
+  pdfBuffer: Buffer,
+  filename: string
+) {
+  res.setHeader("Cache-Control", "no-store");
+  if (encoding === "base64") {
+    res.json({
+      filename,
+      mimeType: "application/pdf",
+      base64: pdfBuffer.toString("base64"),
+    });
+    return;
+  }
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  res.send(pdfBuffer);
+}
+
 /**
  * Download comprehensive Claim Audit & Readiness PDF report
  */
@@ -594,11 +618,7 @@ claimsRouter.get("/claims/:claimId/report", async (req, res, next) => {
   try {
     const claim = await assertClaimAccess(req.params.claimId, req.user!.userId, req.user!.role);
     const pdfBuffer = await generateClaimAuditReportPdf(claim.id);
-
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="ClaimSaathi-Audit-Report-${claim.id}.pdf"`);
-    res.setHeader("Cache-Control", "no-store");
-    res.send(pdfBuffer);
+    sendPdfResponse(req.query.encoding, res, pdfBuffer, `ClaimSaathi-Audit-Report-${claim.id}.pdf`);
   } catch (err) {
     next(err);
   }
@@ -665,10 +685,7 @@ claimsRouter.get("/claims/:claimId/packet", async (req, res, next) => {
       },
     });
 
-    res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="claimsaathi-packet-${claim.id}.pdf"`);
-    res.setHeader("Cache-Control", "no-store");
-    res.send(pdfBuffer);
+    sendPdfResponse(req.query.encoding, res, pdfBuffer, `claimsaathi-packet-${claim.id}.pdf`);
   } catch (err) {
     next(err);
   }
