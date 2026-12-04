@@ -16,6 +16,7 @@ import {
   confirmDocumentDetails,
   createOrUploadClaimDocument,
   downloadClaimPacketPdf,
+  downloadClaimReportPdf,
   fetchCompletedClaimBundle,
   pollClaimAndChecklist,
 } from '../lib/claimWorkflow';
@@ -53,6 +54,7 @@ export function useLiveClaimScan(options?: (() => void) | UseLiveClaimScanOption
 
   const [confirmed, setConfirmed] = useState<boolean>(false);
   const [confirmLoading, setConfirmLoading] = useState<boolean>(false);
+  const [reportLoading, setReportLoading] = useState<boolean>(false);
   const [packetLoading, setPacketLoading] = useState<boolean>(false);
 
   const [qaQuestion, setQaQuestion] = useState<string>('');
@@ -103,6 +105,7 @@ export function useLiveClaimScan(options?: (() => void) | UseLiveClaimScanOption
     setAuditSummary(null);
     setConfirmed(false);
     setConfirmLoading(false);
+    setReportLoading(false);
     setPacketLoading(false);
     setQaQuestion('');
     setQaResponse(null);
@@ -364,14 +367,31 @@ export function useLiveClaimScan(options?: (() => void) | UseLiveClaimScanOption
     }
   };
 
-  const handleDownloadPacket = async () => {
-    if (!claimId || packetLoading) return;
+  const handleDownloadReport = async (): Promise<boolean> => {
+    if (!claimId || reportLoading) return false;
+    setReportLoading(true);
+    setScanError(null);
+    try {
+      await downloadClaimReportPdf(claimId);
+      return true;
+    } catch (err) {
+      setScanError(err instanceof ApiError ? err.message : 'Could not generate claim audit report PDF.');
+      return false;
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  const handleDownloadPacket = async (): Promise<boolean> => {
+    if (!claimId || packetLoading) return false;
     setPacketLoading(true);
     setScanError(null);
     try {
       await downloadClaimPacketPdf(claimId);
+      return true;
     } catch (err) {
       setScanError(err instanceof ApiError ? err.message : 'Could not generate claim packet PDF.');
+      return false;
     } finally {
       setPacketLoading(false);
     }
@@ -407,6 +427,7 @@ export function useLiveClaimScan(options?: (() => void) | UseLiveClaimScanOption
     checklist,
     confirmed,
     confirmLoading,
+    reportLoading,
     packetLoading,
     qaQuestion,
     setQaQuestion,
@@ -417,6 +438,7 @@ export function useLiveClaimScan(options?: (() => void) | UseLiveClaimScanOption
     resumeExistingScan,
     runSampleOfflineScan,
     handleConfirmFlagged,
+    handleDownloadReport,
     handleDownloadPacket,
     handleAskQuestion,
     resetLiveState,

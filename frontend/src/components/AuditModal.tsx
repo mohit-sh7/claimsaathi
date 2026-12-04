@@ -16,7 +16,7 @@ import { ClaimOutcomeCard } from './ClaimOutcomeCard';
 import { LiveAuditResultsPanel } from './LiveAuditResultsPanel';
 import { UserProfile } from './AuthModal';
 import { UploadTermsModal, hasAcceptedUploadTerms } from './UploadTermsModal';
-import { downloadTextReport } from '../utils/downloadReport';
+import { downloadPdfFromTextReport } from '../utils/downloadReport';
 import { getAuthToken, mapInsurerNameToCode } from '../lib/api';
 import { useScanSession } from '../context/ScanSessionContext';
 
@@ -279,19 +279,19 @@ export const AuditModal: React.FC<AuditModalProps> = ({
       : Math.min(99, Math.max(0, Math.round(rawScore)));
   const modalRejectionChance = 100 - modalAcceptanceChance;
 
-  const handleDownloadDocket = () => {
+  const handleDownloadDocket = async () => {
     if (live.claimId && !usingSample) {
-      void live.handleDownloadPacket();
-      setDownloadedDocket(true);
+      const ok = await live.handleDownloadReport();
+      if (ok) {
+        setDownloadedDocket(true);
+      }
       return;
     }
 
-    const content = [
-      'CLAIMSAATHI - IRDAI TPA CLAIM DOCKET SUMMARY',
-      '============================================',
+    const reportLines = [
       `Generated: ${new Date().toLocaleString('en-IN')}`,
       `Target Insurer: ${selectedInsurer}`,
-      `Estimated Claim Amount: INR ${parsedAmount.toLocaleString('en-IN')}`,
+      `Estimated Claim Amount: Rs. ${parsedAmount.toLocaleString('en-IN')}`,
       `Audited File: ${uploadedFileName ?? 'Discharge_Summary_Fortis.pdf'} (${uploadedFileSize})`,
       `Estimated Acceptance Chance: ${modalAcceptanceChance}% (Rejection Risk: ${modalRejectionChance}%)`,
       '',
@@ -299,13 +299,17 @@ export const AuditModal: React.FC<AuditModalProps> = ({
       '1. [PASS] Hospital Discharge Summary Validated',
       '   Features ICD-10 diagnosis code and treating doctor signature.',
       '2. [ACTION NEEDED] Missing Pharmacy Prescription Link',
-      '   Attach doctor consultation notes for medicine bills exceeding INR 1,500 to avoid INR 4,200 deduction.',
+      '   Attach doctor consultation notes for medicine bills exceeding Rs. 1,500 to avoid Rs. 4,200 deduction.',
       '',
       'DISCLAIMER:',
       'ClaimSaathi provides advisory checks only and is not responsible if a claim is delayed or rejected.',
-    ].join('\n');
+    ];
 
-    downloadTextReport(`ClaimSaathi-TPA-Docket-${selectedInsurer.replace(/\s+/g, '-')}.txt`, content);
+    downloadPdfFromTextReport(
+      `ClaimSaathi-TPA-Docket-${selectedInsurer.replace(/\s+/g, '-')}.pdf`,
+      'CLAIMSAATHI - IRDAI TPA CLAIM DOCKET SUMMARY',
+      reportLines
+    );
     setDownloadedDocket(true);
   };
 
@@ -322,7 +326,7 @@ export const AuditModal: React.FC<AuditModalProps> = ({
         });
       }
     } else if (live.scanPhase === 'done') {
-      handleDownloadDocket();
+      void handleDownloadDocket();
     }
   };
 
@@ -519,6 +523,7 @@ export const AuditModal: React.FC<AuditModalProps> = ({
                         auditSummary={live.auditSummary}
                         confirmed={live.confirmed}
                         confirmLoading={live.confirmLoading}
+                        reportLoading={live.reportLoading}
                         packetLoading={live.packetLoading}
                         qaQuestion={live.qaQuestion}
                         qaResponse={live.qaResponse}
@@ -530,6 +535,7 @@ export const AuditModal: React.FC<AuditModalProps> = ({
                           void live.handleAskQuestion();
                         }}
                         onConfirmFlagged={() => void live.handleConfirmFlagged()}
+                        onDownloadReport={() => void handleDownloadDocket()}
                         onDownloadPacket={() => void live.handleDownloadPacket()}
                         onTriggerReupload={triggerReuploadBrowse}
                       />

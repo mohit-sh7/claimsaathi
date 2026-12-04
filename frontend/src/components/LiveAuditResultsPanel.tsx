@@ -34,6 +34,7 @@ interface LiveAuditResultsPanelProps {
   auditSummary: ClaimAuditSummaryDto | null;
   confirmed: boolean;
   confirmLoading: boolean;
+  reportLoading?: boolean;
   packetLoading: boolean;
   qaQuestion: string;
   qaResponse: ClaimQaResponse | null;
@@ -42,6 +43,7 @@ interface LiveAuditResultsPanelProps {
   onChangeQaQuestion: (val: string) => void;
   onSubmitQa: (e: React.FormEvent) => void;
   onConfirmFlagged: () => void;
+  onDownloadReport?: () => void;
   onDownloadPacket: () => void;
   onTriggerReupload: () => void;
 }
@@ -62,6 +64,7 @@ export const LiveAuditResultsPanel: React.FC<LiveAuditResultsPanelProps> = ({
   auditSummary,
   confirmed,
   confirmLoading,
+  reportLoading = false,
   packetLoading,
   qaQuestion,
   qaResponse,
@@ -70,6 +73,7 @@ export const LiveAuditResultsPanel: React.FC<LiveAuditResultsPanelProps> = ({
   onChangeQaQuestion,
   onSubmitQa,
   onConfirmFlagged,
+  onDownloadReport,
   onDownloadPacket,
   onTriggerReupload,
 }) => {
@@ -383,6 +387,24 @@ export const LiveAuditResultsPanel: React.FC<LiveAuditResultsPanelProps> = ({
             )}
             <span>{confirmed ? 'Flagged Details Confirmed' : 'Confirm Flagged Details'}</span>
           </motion.button>
+
+          {onDownloadReport && (
+            <motion.button
+              type="button"
+              disabled={reportLoading}
+              onClick={onDownloadReport}
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.985 }}
+              className="flex-1 min-w-[175px] py-2.5 px-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+            >
+              {reportLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>Download Audit Report PDF</span>
+            </motion.button>
+          )}
 
           <motion.button
             type="button"

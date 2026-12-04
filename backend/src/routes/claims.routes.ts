@@ -12,6 +12,7 @@ import { enqueueOcrJob } from "../queues/ocr.queue";
 import { getClaimAcceptanceEvaluation, recomputeClaimAudit } from "../services/audit.service";
 import { buildSanitizedClaimHistory } from "../services/history.service";
 import { compileClaimPacketPdf } from "../services/packet.service";
+import { generateClaimAuditReportPdf } from "../services/report.service";
 import { ChecklistDocRule } from "../services/classification.service";
 import { computeLiveClaimChecklist } from "./checklists.routes";
 import { callGeminiWithMaskedText } from "../services/piiMasker.service";
@@ -587,6 +588,23 @@ claimsRouter.post("/claims/:claimId/audit/run", async (req, res, next) => {
 });
 
 /**
+ * Download comprehensive Claim Audit & Readiness PDF report
+ */
+claimsRouter.get("/claims/:claimId/report", async (req, res, next) => {
+  try {
+    const claim = await assertClaimAccess(req.params.claimId, req.user!.userId, req.user!.role);
+    const pdfBuffer = await generateClaimAuditReportPdf(claim.id);
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="ClaimSaathi-Audit-Report-${claim.id}.pdf"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(pdfBuffer);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
  * Stage 5: Compile final PDF claim packet in insurer-specified order
  */
 claimsRouter.get("/claims/:claimId/packet", async (req, res, next) => {
@@ -595,10 +613,25 @@ claimsRouter.get("/claims/:claimId/packet", async (req, res, next) => {
 
     const docs = await prisma.claimDocument.findMany({
       where: { claimId: claim.id, ocrStatus: OcrStatus.COMPLETED },
+      include: { checks: true },
     });
     if (docs.length === 0) {
       throw new HttpError(400, "No verified documents available to assemble claim packet.");
     }
+
+    const latestAudit = await prisma.claimAudit.findFirst({
+      where: { claimId: claim.id },
+      orderBy: { createdAt: "desc" },
+    });
+    const acceptance = await getClaimAcceptanceEvaluation(claim.id);
+    const issueCount = docs.reduce(
+      (sum, d) =>
+        sum +
+        d.checks.filter(
+          (c) => c.status === "missing" || c.status === "uncertain"
+        ).length,
+      0
+    );
 
     const checklist = await prisma.insurerChecklist.findUnique({
       where: {
@@ -624,6 +657,12 @@ claimsRouter.get("/claims/:claimId/packet", async (req, res, next) => {
       claimType: claim.claimType,
       packetOrder,
       documents: docs,
+      auditSummary: {
+        acceptancePct: acceptance?.acceptancePossibilityPct,
+        totalBilledPaise: latestAudit?.totalBilledPaise,
+        estimatedPayablePaise: latestAudit?.estimatedPayablePaise,
+        issueCount,
+      },
     });
 
     res.setHeader("Content-Type", "application/pdf");

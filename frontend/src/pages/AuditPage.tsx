@@ -30,7 +30,7 @@ import {
   UploadTermsModal,
   hasAcceptedUploadTerms,
 } from '../components/UploadTermsModal';
-import { downloadTextReport } from '../utils/downloadReport';
+import { downloadPdfFromTextReport } from '../utils/downloadReport';
 import {
   ClaimTypeCode,
   InsurerCode,
@@ -493,17 +493,17 @@ export const AuditPage: React.FC<AuditPageProps> = ({
       : Math.min(99, Math.max(0, Math.round(rawAcceptanceScore)));
   const rejectionChance = 100 - acceptanceChance;
 
-  const handleDownloadReport = () => {
+  const handleDownloadReport = async () => {
     if (live.claimId && !usingSample) {
-      void live.handleDownloadPacket();
-      setReportDownloaded(true);
+      const ok = await live.handleDownloadReport();
+      if (ok) {
+        setReportDownloaded(true);
+      }
       return;
     }
 
     const fileSizeKb = uploadedFile ? Math.max(1, Math.round(uploadedFile.size / 1024)) : 2400;
     const reportLines = [
-      'CLAIMSAATHI - HOSPITAL BILL SCAN REPORT',
-      '=======================================',
       `Generated: ${new Date().toLocaleString('en-IN')}`,
       `Audited File: ${displayFileName} (${fileSizeKb} KB)`,
       `Estimated Acceptance Chance: ${acceptanceChance}% (Rejection Risk: ${rejectionChance}%)`,
@@ -518,7 +518,11 @@ export const AuditPage: React.FC<AuditPageProps> = ({
       'ClaimSaathi provides advisory checks only and is not responsible if a claim is delayed or rejected.',
     ];
 
-    downloadTextReport('ClaimSaathi-Bill-Scan-Report.txt', reportLines.join('\n'));
+    downloadPdfFromTextReport(
+      'ClaimSaathi-Bill-Scan-Report.pdf',
+      'CLAIMSAATHI - HOSPITAL BILL SCAN REPORT',
+      reportLines
+    );
     setReportDownloaded(true);
   };
 
@@ -536,7 +540,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({
         });
       }
     } else if (live.scanPhase === 'done') {
-      handleDownloadReport();
+      void handleDownloadReport();
     }
   };
 
@@ -994,6 +998,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({
                       auditSummary={live.auditSummary}
                       confirmed={live.confirmed}
                       confirmLoading={live.confirmLoading}
+                      reportLoading={live.reportLoading}
                       packetLoading={live.packetLoading}
                       qaQuestion={live.qaQuestion}
                       qaResponse={live.qaResponse}
@@ -1005,6 +1010,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({
                         void live.handleAskQuestion();
                       }}
                       onConfirmFlagged={() => void live.handleConfirmFlagged()}
+                      onDownloadReport={() => void handleDownloadReport()}
                       onDownloadPacket={() => void live.handleDownloadPacket()}
                       onTriggerReupload={triggerReuploadBrowse}
                     />

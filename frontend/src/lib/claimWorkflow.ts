@@ -14,6 +14,7 @@ import {
   getAuthToken,
 } from './api';
 import { HighlightZone, mapHighlightBoxesToZones } from '../components/DocumentScanCanvas';
+import { triggerBlobDownload } from '../utils/downloadReport';
 
 export interface UploadClaimDocParams {
   existingClaimId?: string | null;
@@ -200,16 +201,14 @@ export async function confirmDocumentDetails(claimId: string, docId: string): Pr
   );
 }
 
+export async function downloadClaimReportPdf(claimId: string): Promise<void> {
+  const blob = await apiBlob(`/api/claims/${encodeURIComponent(claimId)}/report`);
+  triggerBlobDownload(blob, `ClaimSaathi-Audit-Report-${claimId}.pdf`);
+}
+
 export async function downloadClaimPacketPdf(claimId: string): Promise<void> {
   const blob = await apiBlob(`/api/claims/${encodeURIComponent(claimId)}/packet`);
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `ClaimSaathi-Claim-Packet-${claimId}.pdf`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
+  triggerBlobDownload(blob, `ClaimSaathi-Claim-Packet-${claimId}.pdf`);
 }
 
 export async function askClaimSaathiAi(

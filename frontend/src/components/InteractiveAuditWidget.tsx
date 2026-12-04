@@ -12,7 +12,7 @@ import {
 import { INITIAL_CHECKLIST } from '../data/claimData';
 import { TooltipProgressBar } from './ScanProgressTracker';
 import { ClaimOutcomeCard } from './ClaimOutcomeCard';
-import { downloadTextReport } from '../utils/downloadReport';
+import { downloadPdfFromTextReport } from '../utils/downloadReport';
 import {
   AcceptanceBand,
   AcceptanceFactorDto,
@@ -398,18 +398,16 @@ export const InteractiveAuditWidget: React.FC<InteractiveAuditWidgetProps> = ({
         });
 
     const lines = [
-      'CLAIMSAATHI - IRDAI CLAIM AUDIT CHECKLIST REPORT',
-      '================================================',
       `Generated: ${new Date().toLocaleString('en-IN')}`,
       `Insurer: ${templateInsurerLabel || insurerCode.replace(/_/g, ' ')}`,
       `Mode: ${hasLiveBackendChecklist ? 'Live Verified Claim Checklist' : 'Pre-Submission Self-Check'}`,
       `Claim Type: ${claimType === 'cashless' ? 'Cashless Approval' : 'Reimbursement Claim'}`,
-      !hasLiveBackendChecklist ? `Estimated Bill: INR ${estimatedBill.toLocaleString('en-IN')}` : '',
+      !hasLiveBackendChecklist ? `Estimated Bill: Rs. ${estimatedBill.toLocaleString('en-IN')}` : '',
       !hasLiveBackendChecklist ? `Room Category: ${roomLabel}` : '',
       `Checklist Readiness: ${readinessPct}% (${totalChecked} of ${totalRequired} documents ready)`,
       `Estimated Acceptance Chance: ${acceptanceChance}% (Rejection Risk: ${rejectionChance}%)`,
       estimatedDeductionRupees > 0
-        ? `Estimated Deduction Impact: INR ${estimatedDeductionRupees.toLocaleString('en-IN')}`
+        ? `Estimated Deduction Impact: Rs. ${estimatedDeductionRupees.toLocaleString('en-IN')}`
         : '',
       '',
       'DOCUMENT CHECKLIST:',
@@ -418,7 +416,11 @@ export const InteractiveAuditWidget: React.FC<InteractiveAuditWidgetProps> = ({
       'IRDAI Reminder: Insurers must settle claims within 30 days of complete document receipt (IRDAI Master Circular 2024).',
     ];
 
-    downloadTextReport(`ClaimSaathi-${claimType}-Checklist.txt`, lines.filter(Boolean).join('\n'));
+    downloadPdfFromTextReport(
+      `ClaimSaathi-${claimType}-Checklist-Report.pdf`,
+      'CLAIMSAATHI - IRDAI CLAIM AUDIT CHECKLIST REPORT',
+      lines.filter(Boolean)
+    );
     setDownloadedNotice(true);
     setTimeout(() => setDownloadedNotice(false), 3500);
   };

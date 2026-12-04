@@ -9,6 +9,8 @@ import { env } from "../src/config/env";
 import { formatDocumentChecksResponse } from "../src/services/signature.service";
 import { buildMistakeHighlightChecks } from "../src/services/highlightBoxes.service";
 import { compileClaimPacketPdf } from "../src/services/packet.service";
+import { sanitizePdfText } from "../src/services/pdfText.util";
+import { buildClaimAuditReportPdf } from "../src/services/report.service";
 import { uploadEncryptedObject } from "../src/services/storage.service";
 
 test("W7: formatDocumentChecksResponse returns normalized boxes and expectedRegion cleanly", () => {
@@ -287,4 +289,110 @@ test("Multi-page unsigned signature detection flags unsigned lines across all pa
   assert.equal(sigCheck.boxes.length, 2);
   assert.equal(sigCheck.boxes[0].page, 1);
   assert.equal(sigCheck.boxes[1].page, 2);
+});
+
+test("buildClaimAuditReportPdf generates valid multi-section PDF and sanitizes Rupee/Unicode text", async () => {
+  assert.equal(sanitizePdfText("Pay ₹45,000 — Apex’s Bill"), "Rs. 45,000 - Apex's Bill".replace(/^/, "Pay "));
+
+  const pdfBuffer = await buildClaimAuditReportPdf({
+    claimId: "claim-rpt-001",
+    insurerCode: "HDFC_ERGO",
+    claimType: "REIMBURSEMENT",
+    claimStatus: "ACTION_REQUIRED",
+    hospitalName: "Apollo Hospitals — Bengaluru",
+    diagnosis: "Acute Appendicitis ₹ Recovery",
+    generatedAt: new Date("2026-12-04T05:00:00Z"),
+    acceptancePct: 48,
+    acceptanceBand: "LOW",
+    acceptanceFactors: [
+      { factor: "Missing Signature", impactPct: -18, reason: "Doctor signature missing on page 2" },
+      { factor: "Checklist Partial", impactPct: -34, reason: "3 of 6 documents uploaded" },
+    ],
+    readinessPct: 50,
+    requiredReadyCount: 3,
+    requiredTotalCount: 6,
+    totalBilledPaise: 12500000,
+    estimatedPayablePaise: 11800000,
+    nonPayableDeductionPaise: 500000,
+    roomRentDeductionPaise: 200000,
+    copayDeductionPaise: 0,
+    checklistItems: [
+      { docType: "itemized_bill", title: "Hospital Final Itemized Bill", status: "ACTION_REQUIRED", required: true, missingKeywords: ["GST"], aiMissingItems: ["Doctor Signature"] },
+      { docType: "discharge_summary", title: "Discharge Summary", status: "PASSED", required: true },
+    ],
+    documents: [
+      {
+        id: "doc-1",
+        docType: "itemized_bill",
+        originalFilename: "final-bill-₹.pdf",
+        ocrStatus: "COMPLETED",
+        pageCount: 2,
+        needsReview: true,
+        userConfirmed: false,
+        errorCode: null,
+        checks: [
+          {
+            checkKey: "missing_signature",
+            status: CheckStatus.missing,
+            confidence: null,
+            reason: "Unsigned signature line on page 1 and 2",
+            pages: [1, 2],
+          },
+          {
+            checkKey: "empty_fields",
+            status: CheckStatus.uncertain,
+            confidence: null,
+            reason: "Empty Diagnosis field (₹0 placeholder)",
+            pages: [1],
+          },
+        ],
+      },
+    ],
+    nonPayableItems: [
+      { description: "Surgical Gloves", category: "Consumables", amountPaise: 50000 },
+    ],
+    waitingPeriodAlerts: ["Pre-existing condition clause review advised"],
+    grievanceSummary: "Non-payable consumables detected: Rs. 500.",
+  });
+
+  assert.ok(pdfBuffer.subarray(0, 5).toString("ascii") === "%PDF-", "Expected valid %PDF header");
+  const parsed = await PDFDocument.load(pdfBuffer);
+  assert.ok(parsed.getPageCount() >= 1);
+});
+
+test("compileClaimPacketPdf safely handles auditSummary and unsupported image/webp without throwing", async () => {
+  const prevDir = env.LOCAL_STORAGE_DIR;
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "claimsaathi-pkt-webp-"));
+  env.LOCAL_STORAGE_DIR = tmpDir;
+
+  try {
+    await uploadEncryptedObject("test/receipt.webp", Buffer.from("RIFF0000WEBP"), "image/webp");
+    const packetBuffer = await compileClaimPacketPdf({
+      claimId: "claim-pkt-webp",
+      insurerCode: "STAR_HEALTH",
+      claimType: "REIMBURSEMENT",
+      packetOrder: ["payment_receipts"],
+      documents: [
+        {
+          id: "d-webp",
+          docType: "payment_receipts",
+          originalFilename: "receipt-₹.webp",
+          mimeType: "image/webp",
+          s3ObjectKey: "test/receipt.webp",
+          pageCount: 1,
+        },
+      ],
+      auditSummary: {
+        acceptancePct: 72,
+        totalBilledPaise: 500000,
+        estimatedPayablePaise: 450000,
+        issueCount: 1,
+      },
+    });
+    const loaded = await PDFDocument.load(packetBuffer);
+    assert.equal(loaded.getPageCount(), 2); // 1 cover + 1 readable fallback page
+  } finally {
+    env.LOCAL_STORAGE_DIR = prevDir;
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 });
