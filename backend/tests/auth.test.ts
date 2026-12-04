@@ -128,3 +128,48 @@ test("sendPhoneOtp dispatches through Twilio when TWILIO_* env vars are configur
   }
 });
 
+test("sendEmailOtp surfaces clear Resend domain testing error and trims quotes from RESEND_API_KEY", async () => {
+  const prevKey = env.RESEND_API_KEY;
+  const prevFrom = env.RESEND_FROM;
+  const prevSmtp = env.SMTP_HOST;
+  env.RESEND_API_KEY = '  "re_test_key_trimmed"  ';
+  env.RESEND_FROM = '"ClaimSaathi <onboarding@resend.dev>"';
+  env.SMTP_HOST = undefined;
+
+  let capturedAuth = "";
+  let capturedFrom = "";
+  const mockTestingErrorFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    capturedAuth = headers.Authorization ?? "";
+    const parsed = JSON.parse(String(init?.body ?? "{}")) as { from?: string };
+    capturedFrom = parsed.from ?? "";
+    return new Response(
+      JSON.stringify({
+        statusCode: 403,
+        name: "validation_error",
+        message:
+          "You can only send testing emails to your own email address (owner@example.com). To send emails to other recipients, please verify a domain at resend.com/domains.",
+      }),
+      { status: 403, headers: { "Content-Type": "application/json" } }
+    );
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => sendEmailOtp("other@example.com", "123456", "auth", mockTestingErrorFetch),
+      (err: { status?: number; message?: string }) => {
+        assert.equal(err.status, 400);
+        assert.match(err.message ?? "", /onboarding@resend\.dev/i);
+        assert.match(err.message ?? "", /Verify a domain on Resend/i);
+        return true;
+      }
+    );
+    assert.equal(capturedAuth, "Bearer re_test_key_trimmed");
+    assert.equal(capturedFrom, "ClaimSaathi <onboarding@resend.dev>");
+  } finally {
+    env.RESEND_API_KEY = prevKey;
+    env.RESEND_FROM = prevFrom;
+    env.SMTP_HOST = prevSmtp;
+  }
+});
+

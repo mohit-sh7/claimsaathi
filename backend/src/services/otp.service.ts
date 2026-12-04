@@ -174,15 +174,20 @@ export async function sendEmailOtp(
     <p style="font-size:12px;color:#475569">Valid for 5 minutes. If you did not request this, you can safely ignore this email.</p>
   </div>`;
 
-  if (env.RESEND_API_KEY) {
+  const resendApiKey = env.RESEND_API_KEY?.trim().replace(/^["']|["']$/g, "");
+  const resendFrom = (env.RESEND_FROM || "ClaimSaathi <onboarding@resend.dev>")
+    .trim()
+    .replace(/^["']|["']$/g, "");
+
+  if (resendApiKey) {
     const res = await fetchImpl("https://api.resend.com/emails", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        Authorization: `Bearer ${resendApiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        from: env.RESEND_FROM,
+        from: resendFrom,
         to: [email],
         subject,
         text: textBody,
@@ -193,9 +198,37 @@ export async function sendEmailOtp(
     if (res.ok) {
       return { deliveredVia: "resend", sent: true };
     }
+
     const errText = await res.text().catch(() => `HTTP ${res.status}`);
-    logger.warn({ status: res.status, err: errText.slice(0, 120) }, "resend_email_otp_failed");
-    throw new HttpError(502, "Failed to send verification email. Check RESEND_API_KEY configuration.");
+    let resendMsg = "";
+    try {
+      const parsed = JSON.parse(errText) as { message?: string; error?: string };
+      resendMsg = (parsed.message || parsed.error || "").trim();
+    } catch {
+      resendMsg = errText.trim();
+    }
+    logger.warn({ status: res.status, err: (resendMsg || errText).slice(0, 180) }, "resend_email_otp_failed");
+
+    const isTestingDomainLimit =
+      res.status === 403 &&
+      /only send testing emails|verify a domain/i.test(resendMsg);
+
+    if (isTestingDomainLimit) {
+      // Automatically fall back to SMTP if configured
+      if (env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS) {
+        logger.info("resend_testing_limit_falling_back_to_smtp");
+      } else {
+        throw new HttpError(
+          400,
+          "Resend test mode only delivers OTPs to your own Resend account email while using onboarding@resend.dev. Verify a domain on Resend (and set RESEND_FROM), configure SMTP, or sign in with Email + Password."
+        );
+      }
+    } else if (res.status === 401 || res.status === 403) {
+      throw new HttpError(502, "Resend API authentication failed. Check RESEND_API_KEY configuration.");
+    } else {
+      const safeDetail = resendMsg ? resendMsg.slice(0, 140) : `HTTP ${res.status}`;
+      throw new HttpError(502, `Email OTP failed via Resend: ${safeDetail}`);
+    }
   }
 
   if (env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS) {

@@ -466,7 +466,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const msg =
         err instanceof ApiError
           ? err.message
-          : 'Could not reach the ClaimSaathi server on localhost:4000.';
+          : 'Could not reach the ClaimSaathi authentication server. Please try again.';
       setServerError(msg);
     } finally {
       setLoading(false);
@@ -526,7 +526,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const msg =
         err instanceof ApiError
           ? err.message
-          : 'Failed to request OTP. Ensure the backend on localhost:4000 is running.';
+          : 'Failed to request OTP. Please check your connection or sign in with Email + Password.';
       setServerError(msg);
     } finally {
       setLoading(false);
