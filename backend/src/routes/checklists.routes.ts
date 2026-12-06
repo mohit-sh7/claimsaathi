@@ -4,9 +4,10 @@ import { z } from "zod";
 import { prisma } from "../db/prisma";
 import { HttpError } from "../middleware/errorHandler";
 import {
-  AcceptanceBand,
-  AcceptanceFactor,
-  calculateClaimAcceptancePossibility,
+  PolicyRiskAlert,
+  ReadinessFactor,
+  ReadinessTier,
+  evaluateClaimReadiness,
 } from "../services/acceptanceScore.service";
 import { ChecklistDocRule } from "../services/classification.service";
 
@@ -44,10 +45,10 @@ export function computeLiveClaimChecklist(
   readinessPct: number;
   requiredTotal: number;
   requiredPassed: number;
-  acceptancePossibilityPct: number;
-  acceptanceMaxCapPct: number;
-  acceptanceBand: AcceptanceBand;
-  acceptanceFactors: AcceptanceFactor[];
+  readinessTier: ReadinessTier;
+  readinessScore: number;
+  readinessFactors: ReadinessFactor[];
+  policyRiskAlerts: PolicyRiskAlert[];
   items: LiveChecklistItem[];
 } {
   const sortedRules = [...requiredDocs].sort((a, b) => a.order - b.order);
@@ -126,7 +127,7 @@ export function computeLiveClaimChecklist(
     requiredItems.length > 0 ? Math.round((requiredPassed / requiredItems.length) * 100) : 100;
 
   const missingRequiredCount = requiredItems.filter((i) => i.ocrStatus !== OcrStatus.COMPLETED).length;
-  const acceptance = calculateClaimAcceptancePossibility({
+  const readiness = evaluateClaimReadiness({
     requiredTotal: requiredItems.length,
     missingRequiredCount,
     documents,
@@ -136,10 +137,10 @@ export function computeLiveClaimChecklist(
     readinessPct,
     requiredTotal: requiredItems.length,
     requiredPassed,
-    acceptancePossibilityPct: acceptance.acceptancePossibilityPct,
-    acceptanceMaxCapPct: acceptance.maxCapPct,
-    acceptanceBand: acceptance.band,
-    acceptanceFactors: acceptance.factors,
+    readinessTier: readiness.tier,
+    readinessScore: readiness.readinessScore,
+    readinessFactors: readiness.factors,
+    policyRiskAlerts: readiness.policyRiskAlerts,
     items,
   };
 }

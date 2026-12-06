@@ -8,6 +8,8 @@ import jwt from "jsonwebtoken";
 import { UserRole } from "@prisma/client";
 import { createApp } from "../src/app";
 import { DEFAULT_JWT_SECRET, DEFAULT_LOCAL_ENC_KEY, env, validateRuntimeEnv } from "../src/config/env";
+import { prisma } from "../src/db/prisma";
+import { signJwt } from "../src/middleware/auth";
 import { createRateLimiter } from "../src/middleware/rateLimit";
 import { createSignedPreviewUrl } from "../src/services/storage.service";
 import {
@@ -289,4 +291,78 @@ test("sendEmailOtp surfaces clear Resend domain testing error and trims quotes f
     env.SMTP_HOST = prevSmtp;
   }
 });
+
+test("POST /api/claims/:claimId/outcome is strictly owner-only (non-owner and admin rejected with 403)", async () => {
+  const ownerId = "11111111-1111-4111-8111-111111111111";
+  const otherId = "22222222-2222-4222-8222-222222222222";
+  const adminToken = signJwt({ userId: otherId, role: UserRole.ADMIN, name: "Admin User" });
+  const ownerToken = signJwt({ userId: ownerId, role: UserRole.PATIENT, name: "Owner User" });
+
+  const claimModel = prisma.claim as unknown as { findUnique: Function };
+  const auditModel = prisma.claimAudit as unknown as { findFirst: Function };
+  const checklistModel = prisma.insurerChecklist as unknown as { findUnique: Function };
+  const outcomeModel = prisma.claimOutcome as unknown as { create: Function };
+
+  const origClaimFind = claimModel.findUnique;
+  const origAuditFind = auditModel.findFirst;
+  const origChecklistFind = checklistModel.findUnique;
+  const origOutcomeCreate = outcomeModel.create;
+
+  let capturedCreate: Record<string, unknown> | null = null;
+  claimModel.findUnique = async () => ({
+    id: "claim-outcome-1",
+    userId: ownerId,
+    insurerCode: "HDFC_ERGO",
+    claimType: "REIMBURSEMENT",
+    documents: [],
+  });
+  auditModel.findFirst = async () => ({ waitingPeriodAlertsJson: [] });
+  checklistModel.findUnique = async () => ({ requiredDocsJson: [] });
+  outcomeModel.create = async (args: { data: Record<string, unknown> }) => {
+    capturedCreate = args.data;
+    return {
+      id: "outcome-1",
+      ...args.data,
+      createdAt: new Date(),
+    };
+  };
+
+  const app = createApp();
+  const server = app.listen(0);
+  await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+  const { port } = server.address() as AddressInfo;
+
+  try {
+    const nonOwnerRes = await fetch(`http://127.0.0.1:${port}/api/claims/claim-outcome-1/outcome`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ outcome: "APPROVED" }),
+    });
+    assert.equal(nonOwnerRes.status, 403);
+
+    const ownerRes = await fetch(`http://127.0.0.1:${port}/api/claims/claim-outcome-1/outcome`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ownerToken}`,
+      },
+      body: JSON.stringify({ outcome: "QUERIED", reasonCode: "DOC_SIGN_MISSING" }),
+    });
+    assert.equal(ownerRes.status, 201);
+    assert.equal(capturedCreate?.outcome, "QUERIED");
+    assert.equal(capturedCreate?.reasonCode, "DOC_SIGN_MISSING");
+    assert.equal(capturedCreate?.readinessTier, "NOT_READY");
+    assert.ok(Array.isArray(capturedCreate?.factorKeysJson));
+  } finally {
+    claimModel.findUnique = origClaimFind;
+    auditModel.findFirst = origAuditFind;
+    checklistModel.findUnique = origChecklistFind;
+    outcomeModel.create = origOutcomeCreate;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 

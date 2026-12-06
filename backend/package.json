@@ -12,6 +12,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "prisma:seed": "tsx prisma/seed.ts",
     "test": "tsx --test tests/*.test.ts",
+    "calibration": "tsx scripts/calibration.ts",
     "mock:ocr": "tsx tests/mockOcrServer.ts"
   },
   "dependencies": {

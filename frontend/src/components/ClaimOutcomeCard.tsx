@@ -1,54 +1,57 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { CheckCircle2, AlertTriangle, Info } from 'lucide-react';
-import { AcceptanceBand, AcceptanceFactorDto } from '../lib/api';
+import { CheckCircle2, AlertTriangle, Info, ShieldAlert, XCircle } from 'lucide-react';
+import { PolicyRiskAlertDto, ReadinessFactorDto, ReadinessTier } from '../lib/api';
 
 interface ClaimOutcomeCardProps {
-  /** Raw readiness percentage (0-100); automatically capped at 99% */
-  rawAcceptanceScore: number;
+  readinessTier?: ReadinessTier;
+  /** @deprecated Transitional readiness indicator (0-100); never represents approval probability. */
+  readinessScore?: number;
   subtitle?: string;
-  acceptanceBand?: AcceptanceBand;
-  acceptanceFactors?: AcceptanceFactorDto[];
+  readinessFactors?: ReadinessFactorDto[];
+  policyRiskAlerts?: PolicyRiskAlertDto[];
   docCount?: number;
 }
 
-const BAND_LABELS: Record<AcceptanceBand, { label: string; style: string }> = {
-  HIGH: {
-    label: 'High Readiness',
-    style: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+const TIER_META: Record<
+  ReadinessTier,
+  { label: string; summary: string; badgeStyle: string; borderStyle: string }
+> = {
+  READY: {
+    label: 'Ready to Submit',
+    summary: 'No documentation blockers or missing required items detected.',
+    badgeStyle: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+    borderStyle: 'border-emerald-200/90',
   },
-  MODERATE: {
-    label: 'Moderate Readiness',
-    style: 'bg-amber-100 text-amber-900 border-amber-300',
-  },
-  LOW: {
-    label: 'Low Readiness',
-    style: 'bg-rose-100 text-rose-900 border-rose-300',
+  FIX_FIRST: {
+    label: 'Fix Issues First',
+    summary: 'Resolve the flagged blockers or verification warnings before filing.',
+    badgeStyle: 'bg-amber-100 text-amber-900 border-amber-300',
+    borderStyle: 'border-amber-200/90',
   },
   NOT_READY: {
     label: 'Not Ready',
-    style: 'bg-slate-200 text-slate-800 border-slate-300',
+    summary: 'Critical documentation gaps prevent pre-submission readiness.',
+    badgeStyle: 'bg-rose-100 text-rose-900 border-rose-300',
+    borderStyle: 'border-rose-200/90',
   },
 };
 
-/**
- * Displays claim acceptance vs. rejection odds side-by-side with smooth motion animations.
- * Acceptance is intentionally capped at 99% so rejection risk is never 0%
- * and drops cleanly to 0% when no documents are uploaded.
- */
 export const ClaimOutcomeCard: React.FC<ClaimOutcomeCardProps> = ({
-  rawAcceptanceScore,
+  readinessTier,
+  readinessScore,
   subtitle,
-  acceptanceBand,
-  acceptanceFactors,
+  readinessFactors,
+  policyRiskAlerts,
   docCount,
 }) => {
-  const acceptanceChance =
-    docCount === 0 || rawAcceptanceScore <= 0
-      ? 0
-      : Math.min(99, Math.max(0, Math.round(rawAcceptanceScore)));
-  const rejectionChance = 100 - acceptanceChance;
-  const bandMeta = acceptanceBand ? BAND_LABELS[acceptanceBand] : null;
+  const effectiveTier: ReadinessTier =
+    docCount === 0 ? 'NOT_READY' : readinessTier || 'FIX_FIRST';
+  const tierMeta = TIER_META[effectiveTier];
+  const factors = readinessFactors ?? [];
+  const blockers = factors.filter((f) => f.severity === 'blocker');
+  const warnings = factors.filter((f) => f.severity === 'warning');
+  const risks = policyRiskAlerts ?? [];
 
   return (
     <motion.div
@@ -59,120 +62,114 @@ export const ClaimOutcomeCard: React.FC<ClaimOutcomeCardProps> = ({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-          Claim Outcome Chances
+          Document Readiness Tier
         </span>
-        {bandMeta ? (
-          <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${bandMeta.style}`}>
-            {bandMeta.label}
-          </span>
-        ) : (
-          <span className="text-[11px] font-medium text-slate-500">
-            Estimate only
-          </span>
-        )}
+        <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${tierMeta.badgeStyle}`}>
+          {tierMeta.label}
+        </span>
       </div>
 
-      {/* Side-by-side Acceptance vs Rejection Stats */}
-      <div className="grid grid-cols-2 gap-2.5 tabular-nums">
-        <motion.div
-          whileHover={{ y: -2 }}
-          transition={{ type: 'spring', stiffness: 400, damping: 25 }}
-          className="rounded-xl bg-white border border-emerald-200/90 p-3 shadow-2xs"
-        >
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>Acceptance</span>
+      {/* Tier summary + Blocker / Warning counts */}
+      <div className={`rounded-xl bg-white border ${tierMeta.borderStyle} p-3 space-y-2 shadow-2xs`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+            {effectiveTier === 'READY' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : effectiveTier === 'FIX_FIRST' ? (
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            ) : (
+              <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            )}
+            <span>{tierMeta.label}</span>
           </div>
-          <motion.p
-            key={acceptanceChance}
-            initial={{ scale: 0.9, opacity: 0.5 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 22 }}
-            className="text-2xl font-extrabold font-heading text-emerald-700 mt-1"
-          >
-            {acceptanceChance}%
-          </motion.p>
-        </motion.div>
-
-        <motion.div
-          whileHover={{ y: -2 }}
-          transition={{ type: 'spring', stiffness: 400, damping: 25 }}
-          className="rounded-xl bg-white border border-rose-200/90 p-3 shadow-2xs"
-        >
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-rose-800">
-            <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-            <span>Rejection Risk</span>
-          </div>
-          <motion.p
-            key={rejectionChance}
-            initial={{ scale: 0.9, opacity: 0.5 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 22 }}
-            className="text-2xl font-extrabold font-heading text-rose-700 mt-1"
-          >
-            {rejectionChance}%
-          </motion.p>
-        </motion.div>
-      </div>
-
-      {/* Animated Dual Split Bar */}
-      <div className="space-y-1.5">
-        <div className="h-2.5 w-full rounded-full bg-slate-200 overflow-hidden flex">
-          <motion.div
-            className="h-full bg-emerald-600"
-            initial={{ width: 0 }}
-            animate={{ width: `${acceptanceChance}%` }}
-            transition={{ duration: 0.65, ease: 'easeOut' }}
-          />
-          <motion.div
-            className="h-full bg-rose-500"
-            initial={{ width: 0 }}
-            animate={{ width: `${rejectionChance}%` }}
-            transition={{ duration: 0.65, ease: 'easeOut' }}
-          />
+          {typeof readinessScore === 'number' && docCount !== 0 && (
+            <span className="text-[11px] font-mono font-semibold text-slate-500">
+              Readiness index: {Math.max(0, Math.min(100, Math.round(readinessScore)))}/100
+            </span>
+          )}
         </div>
+
+        <div className="grid grid-cols-2 gap-2 tabular-nums text-[11px]">
+          <div className="rounded-lg bg-rose-50/70 border border-rose-200/70 px-2.5 py-1.5 flex items-center justify-between">
+            <span className="font-semibold text-rose-900">Hard Blockers</span>
+            <span className="font-bold text-rose-700">{blockers.length}</span>
+          </div>
+          <div className="rounded-lg bg-amber-50/70 border border-amber-200/70 px-2.5 py-1.5 flex items-center justify-between">
+            <span className="font-semibold text-amber-900">Warnings</span>
+            <span className="font-bold text-amber-700">{warnings.length}</span>
+          </div>
+        </div>
+
         <p className="text-[11px] text-slate-500 leading-snug flex items-start gap-1.5">
           <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
           <span>
             {subtitle ??
-              'Acceptance is capped at 99% — final decision rests with your insurer & TPA medical review.'}
+              `${tierMeta.summary} Final claim admissibility rests with your insurer & TPA medical review.`}
           </span>
         </p>
       </div>
 
-      {/* Backend Acceptance Factors Breakdown (Desktop 2-col or stacked cleanly) */}
-      {acceptanceFactors && acceptanceFactors.length > 0 && (
+      {/* Blockers & Warnings with How-to-Fix */}
+      {factors.length > 0 && (
         <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
-            Score Breakdown Factors
+            Readiness Blockers &amp; Warnings
           </p>
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-1.5">
-            {acceptanceFactors.map((item, idx) => {
-              const isPositive = item.impactPct >= 0;
+          <div className="space-y-1.5">
+            {factors.map((item, idx) => {
+              const isBlocker = item.severity === 'blocker';
               return (
                 <motion.div
                   key={`${item.factor}-${idx}`}
                   initial={{ opacity: 0, x: -6 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.08 + idx * 0.05, duration: 0.25 }}
-                  className="flex items-start justify-between gap-2 text-[11px] bg-white rounded-lg px-2.5 py-1.5 border border-slate-200/70"
+                  transition={{ delay: 0.06 + idx * 0.04, duration: 0.2 }}
+                  className="text-[11px] bg-white rounded-lg px-2.5 py-2 border border-slate-200/80 space-y-1"
                 >
-                  <div className="min-w-0">
-                    <p className="font-semibold text-slate-800 capitalize leading-snug">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800 capitalize">
                       {item.factor.replace(/_/g, ' ')}
-                    </p>
-                    <p className="text-slate-500 leading-snug">{item.reason}</p>
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${
+                        isBlocker
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {isBlocker ? 'Blocker' : 'Warning'}
+                    </span>
                   </div>
-                  <span
-                    className={`font-mono font-bold shrink-0 ${
-                      isPositive ? 'text-emerald-700' : 'text-rose-700'
-                    }`}
-                  >
-                    {isPositive ? `+${item.impactPct}%` : `${item.impactPct}%`}
-                  </span>
+                  <p className="text-slate-600 leading-snug">{item.reason}</p>
+                  <p className="text-emerald-800 font-medium leading-snug">
+                    Fix: {item.howToFix}
+                  </p>
                 </motion.div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Separate Policy Risk Alerts (waiting periods, sub-limits, PED) */}
+      {risks.length > 0 && (
+        <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <ShieldAlert className="w-3.5 h-3.5 text-amber-700" />
+            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
+              Policy Risk Alerts (Admissibility)
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            {risks.map((risk, idx) => (
+              <div
+                key={`${risk.alert}-${idx}`}
+                className="text-[11px] bg-amber-50/70 rounded-lg px-2.5 py-2 border border-amber-200/80 space-y-0.5"
+              >
+                <p className="font-semibold text-amber-950">{risk.reason}</p>
+                <p className="text-amber-800">{risk.howToFix}</p>
+              </div>
+            ))}
           </div>
         </div>
       )}

@@ -267,19 +267,20 @@ export const AuditModal: React.FC<AuditModalProps> = ({
   };
 
   const parsedAmount = Math.max(0, Number(claimAmount) || 0);
-  const rawScore = usingSample
+  const modalReadinessTier = usingSample
+    ? uploadedFileName
+      ? 'FIX_FIRST'
+      : 'NOT_READY'
+    : live.auditSummary?.readinessTier ||
+      live.checklist?.readinessTier ||
+      (!uploadedFileName ? 'NOT_READY' : 'FIX_FIRST');
+  const modalReadinessScore = usingSample
     ? parsedAmount > 500000
       ? 84
       : 88
-    : live.auditSummary?.acceptancePossibilityPct ??
-      live.checklist?.acceptancePossibilityPct ??
+    : live.auditSummary?.readinessScore ??
+      live.checklist?.readinessScore ??
       0;
-
-  const modalAcceptanceChance =
-    !uploadedFileName || rawScore <= 0
-      ? 0
-      : Math.min(99, Math.max(0, Math.round(rawScore)));
-  const modalRejectionChance = 100 - modalAcceptanceChance;
 
   const handleDownloadDocket = async () => {
     if (live.claimId && !usingSample) {
@@ -296,7 +297,7 @@ export const AuditModal: React.FC<AuditModalProps> = ({
       `Target Insurer: ${selectedInsurer}`,
       `Estimated Claim Amount: Rs. ${parsedAmount.toLocaleString('en-IN')}`,
       `Audited File: ${uploadedFileName ?? 'Discharge_Summary_Fortis.pdf'} (${uploadedFileSize})`,
-      `Estimated Acceptance Chance: ${modalAcceptanceChance}% (Rejection Risk: ${modalRejectionChance}%)`,
+      `Readiness Tier: ${modalReadinessTier}`,
       '',
       'KEY AUDIT FINDINGS:',
       '1. [PASS] Hospital Discharge Summary Validated',
@@ -505,7 +506,7 @@ export const AuditModal: React.FC<AuditModalProps> = ({
                           ? 'Ready'
                           : live.scanPhase === 'scanning'
                           ? 'Scanning...'
-                          : `${modalAcceptanceChance}% Chance`}
+                          : modalReadinessTier.replace(/_/g, ' ')}
                       </span>
                     </div>
 
@@ -553,12 +554,13 @@ export const AuditModal: React.FC<AuditModalProps> = ({
                     {live.scanPhase === 'done' && (
                       <div className="space-y-2.5 text-xs">
                         <ClaimOutcomeCard
-                          rawAcceptanceScore={modalAcceptanceChance}
-                          acceptanceBand={
-                            live.auditSummary?.acceptanceBand || live.checklist?.acceptanceBand
+                          readinessTier={modalReadinessTier}
+                          readinessScore={modalReadinessScore}
+                          readinessFactors={
+                            live.auditSummary?.readinessFactors || live.checklist?.readinessFactors
                           }
-                          acceptanceFactors={
-                            live.auditSummary?.acceptanceFactors || live.checklist?.acceptanceFactors
+                          policyRiskAlerts={
+                            live.auditSummary?.policyRiskAlerts || live.checklist?.policyRiskAlerts
                           }
                           docCount={uploadedFileName ? 1 : 0}
                         />

@@ -13,7 +13,10 @@ export type InsurerCode =
 
 export type ClaimTypeCode = 'REIMBURSEMENT' | 'CASHLESS';
 
-export type AcceptanceBand = 'HIGH' | 'MODERATE' | 'LOW' | 'NOT_READY';
+export type ReadinessTier = 'READY' | 'FIX_FIRST' | 'NOT_READY';
+/** @deprecated Use ReadinessTier */
+export type AcceptanceBand = ReadinessTier;
+export type ClaimOutcomeType = 'APPROVED' | 'QUERIED' | 'REJECTED' | 'PARTIAL';
 
 export interface StoredUserProfile {
   id?: string;
@@ -70,10 +73,21 @@ export interface DocumentCheckItemDto {
   };
 }
 
-export interface AcceptanceFactorDto {
+export interface ReadinessFactorDto {
   factor: string;
-  impactPct: number;
+  severity: 'blocker' | 'warning';
   reason: string;
+  howToFix: string;
+}
+
+/** @deprecated Use ReadinessFactorDto */
+export type AcceptanceFactorDto = ReadinessFactorDto;
+
+export interface PolicyRiskAlertDto {
+  alert: string;
+  severity: 'warning' | 'info';
+  reason: string;
+  howToFix: string;
 }
 
 export interface ExtractedLineItemDto {
@@ -139,9 +153,11 @@ export interface ClaimAuditSummaryDto {
   nonPayableItemsJson?: NonPayableItemDto[];
   legibilityAlertsJson?: Array<LegibilityAlertDto | string>;
   missingChecklistJson?: Array<{ label?: string; reason?: string; docType?: string }>;
-  acceptancePossibilityPct?: number;
-  acceptanceBand?: AcceptanceBand;
-  acceptanceFactors?: AcceptanceFactorDto[];
+  readinessTier?: ReadinessTier;
+  /** @deprecated Transitional readiness indicator; not an approval probability. */
+  readinessScore?: number;
+  readinessFactors?: ReadinessFactorDto[];
+  policyRiskAlerts?: PolicyRiskAlertDto[];
 }
 
 export interface ClaimChecklistItemDto {
@@ -163,9 +179,11 @@ export interface ClaimChecklistItemDto {
 
 export interface ClaimChecklistResponseDto {
   readinessPct?: number;
-  acceptancePossibilityPct?: number;
-  acceptanceBand?: AcceptanceBand;
-  acceptanceFactors?: AcceptanceFactorDto[];
+  readinessTier?: ReadinessTier;
+  /** @deprecated Transitional readiness indicator; not an approval probability. */
+  readinessScore?: number;
+  readinessFactors?: ReadinessFactorDto[];
+  policyRiskAlerts?: PolicyRiskAlertDto[];
   hospitalName?: string;
   missingKeywords?: string[];
   aiMissingItems?: string[];
@@ -424,9 +442,4 @@ export function mapInsurerNameToCode(name?: string): InsurerCode {
   if (normalized.includes('niva') || normalized.includes('max bupa')) return 'NIVA_BUPA';
   if (normalized.includes('new india')) return 'NEW_INDIA';
   return 'STAR_HEALTH';
-}
-
-export function clampAcceptancePct(value: number, docCount = 1): number {
-  if (docCount <= 0 && value <= 0) return 0;
-  return Math.min(99, Math.max(0, Math.round(value)));
 }

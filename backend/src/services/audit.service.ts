@@ -1,6 +1,6 @@
 import { CheckStatus, ClaimStatus, OcrStatus, Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
-import { calculateClaimAcceptancePossibility } from "./acceptanceScore.service";
+import { evaluateClaimReadiness } from "./acceptanceScore.service";
 import { ChecklistDocRule } from "./classification.service";
 import { ParsedBillItem } from "./billParser.service";
 import { classifyUnmatchedNonPayablesWithLlm } from "./llmAssist.service";
@@ -264,7 +264,7 @@ export async function recomputeClaimAudit(
     });
   });
 
-  const acceptance = calculateClaimAcceptancePossibility({
+  const readiness = evaluateClaimReadiness({
     requiredTotal: requiredDocs.filter((r) => r.required).length,
     missingRequiredCount: missingChecklist.length,
     documents: claim.documents.map((d) => ({
@@ -275,20 +275,22 @@ export async function recomputeClaimAudit(
       extractedJson: d.extractedJson,
       checks: d.checks,
     })),
-    waitingPeriodAlertsCount: engineResult.waitingPeriodAlerts.length + engineResult.subLimitAlerts.length,
+    waitingPeriodAlerts: engineResult.waitingPeriodAlerts,
+    subLimitAlerts: engineResult.subLimitAlerts,
   });
 
   return {
     claimStatus: nextStatus,
     audit,
     engineResult,
-    acceptance,
+    readiness,
   };
 }
 
-export async function getClaimAcceptanceEvaluation(
+export async function getClaimReadinessEvaluation(
   claimId: string,
-  waitingPeriodAlertsCount = 0
+  waitingPeriodAlerts: string[] = [],
+  subLimitAlerts: string[] = []
 ) {
   const claim = await prisma.claim.findUnique({
     where: { id: claimId },
@@ -311,10 +313,14 @@ export async function getClaimAcceptanceEvaluation(
   );
   const missingRequiredCount = requiredOnly.filter((r) => !completedTypes.has(r.docType)).length;
 
-  return calculateClaimAcceptancePossibility({
+  return evaluateClaimReadiness({
     requiredTotal: requiredOnly.length,
     missingRequiredCount,
     documents: claim.documents,
-    waitingPeriodAlertsCount,
+    waitingPeriodAlerts,
+    subLimitAlerts,
   });
 }
+
+/** @deprecated Use getClaimReadinessEvaluation */
+export const getClaimAcceptanceEvaluation = getClaimReadinessEvaluation;

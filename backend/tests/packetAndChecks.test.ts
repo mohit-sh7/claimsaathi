@@ -302,11 +302,29 @@ test("buildClaimAuditReportPdf generates valid multi-section PDF and sanitizes R
     hospitalName: "Apollo Hospitals — Bengaluru",
     diagnosis: "Acute Appendicitis ₹ Recovery",
     generatedAt: new Date("2026-12-04T05:00:00Z"),
-    acceptancePct: 48,
-    acceptanceBand: "LOW",
-    acceptanceFactors: [
-      { factor: "Missing Signature", impactPct: -18, reason: "Doctor signature missing on page 2" },
-      { factor: "Checklist Partial", impactPct: -34, reason: "3 of 6 documents uploaded" },
+    readinessTier: "FIX_FIRST",
+    readinessScore: 48,
+    readinessFactors: [
+      {
+        factor: "missing_or_placeholder_signature",
+        severity: "blocker",
+        reason: "Doctor signature missing on page 2",
+        howToFix: "Obtain handwritten doctor signature and hospital stamp.",
+      },
+      {
+        factor: "missing_required_documents",
+        severity: "blocker",
+        reason: "3 of 6 documents uploaded",
+        howToFix: "Upload the remaining required documents.",
+      },
+    ],
+    policyRiskAlerts: [
+      {
+        alert: "policy_admissibility_review",
+        severity: "warning",
+        reason: "Pre-existing condition clause review advised",
+        howToFix: "Check policy inception date and waiting period terms.",
+      },
     ],
     readinessPct: 50,
     requiredReadyCount: 3,
@@ -383,7 +401,7 @@ test("compileClaimPacketPdf safely handles auditSummary and unsupported image/we
         },
       ],
       auditSummary: {
-        acceptancePct: 72,
+        readinessTier: "FIX_FIRST",
         totalBilledPaise: 500000,
         estimatedPayablePaise: 450000,
         issueCount: 1,

@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import path from "path";
 import { Router } from "express";
-import { ClaimStatus, ClaimType, OcrStatus, UserRole } from "@prisma/client";
+import { ClaimStatus, ClaimType, OcrStatus, OutcomeType, Prisma, UserRole } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db/prisma";
 import { logger } from "../config/logger";
@@ -9,7 +9,8 @@ import { requireAuth } from "../middleware/auth";
 import { HttpError } from "../middleware/errorHandler";
 import { documentUpload } from "../middleware/upload";
 import { enqueueOcrJob } from "../queues/ocr.queue";
-import { getClaimAcceptanceEvaluation, recomputeClaimAudit } from "../services/audit.service";
+import { getClaimReadinessEvaluation, recomputeClaimAudit } from "../services/audit.service";
+import { ReadinessTier } from "../services/acceptanceScore.service";
 import { buildSanitizedClaimHistory } from "../services/history.service";
 import { compileClaimPacketPdf } from "../services/packet.service";
 import { generateClaimAuditReportPdf } from "../services/report.service";
@@ -532,10 +533,10 @@ claimsRouter.get("/claims/:claimId/audit", async (req, res, next) => {
         audit: serialized
           ? {
               ...serialized,
-              acceptancePossibilityPct: fresh?.acceptance.acceptancePossibilityPct,
-              acceptanceMaxCapPct: fresh?.acceptance.maxCapPct,
-              acceptanceBand: fresh?.acceptance.band,
-              acceptanceFactors: fresh?.acceptance.factors,
+              readinessTier: fresh?.readiness.tier,
+              readinessScore: fresh?.readiness.readinessScore,
+              readinessFactors: fresh?.readiness.factors,
+              policyRiskAlerts: fresh?.readiness.policyRiskAlerts,
             }
           : null,
         claimStatus: fresh?.claimStatus,
@@ -543,19 +544,19 @@ claimsRouter.get("/claims/:claimId/audit", async (req, res, next) => {
       return;
     }
     const waitingAlerts = Array.isArray(audit.waitingPeriodAlertsJson)
-      ? audit.waitingPeriodAlertsJson.length
-      : 0;
-    const acceptance = await getClaimAcceptanceEvaluation(req.params.claimId, waitingAlerts);
+      ? audit.waitingPeriodAlertsJson.filter((item): item is string => typeof item === "string")
+      : [];
+    const readiness = await getClaimReadinessEvaluation(req.params.claimId, waitingAlerts);
     const serialized = serializeJson(audit) as Record<string, unknown>;
     res.json({
       audit: {
         ...serialized,
-        ...(acceptance
+        ...(readiness
           ? {
-              acceptancePossibilityPct: acceptance.acceptancePossibilityPct,
-              acceptanceMaxCapPct: acceptance.maxCapPct,
-              acceptanceBand: acceptance.band,
-              acceptanceFactors: acceptance.factors,
+              readinessTier: readiness.tier,
+              readinessScore: readiness.readinessScore,
+              readinessFactors: readiness.factors,
+              policyRiskAlerts: readiness.policyRiskAlerts,
             }
           : {}),
       },
@@ -574,10 +575,10 @@ claimsRouter.post("/claims/:claimId/audit/run", async (req, res, next) => {
       audit: serialized
         ? {
             ...serialized,
-            acceptancePossibilityPct: fresh?.acceptance.acceptancePossibilityPct,
-            acceptanceMaxCapPct: fresh?.acceptance.maxCapPct,
-            acceptanceBand: fresh?.acceptance.band,
-            acceptanceFactors: fresh?.acceptance.factors,
+            readinessTier: fresh?.readiness.tier,
+            readinessScore: fresh?.readiness.readinessScore,
+            readinessFactors: fresh?.readiness.factors,
+            policyRiskAlerts: fresh?.readiness.policyRiskAlerts,
           }
         : null,
       claimStatus: fresh?.claimStatus,
@@ -643,7 +644,10 @@ claimsRouter.get("/claims/:claimId/packet", async (req, res, next) => {
       where: { claimId: claim.id },
       orderBy: { createdAt: "desc" },
     });
-    const acceptance = await getClaimAcceptanceEvaluation(claim.id);
+    const waitingAlerts = Array.isArray(latestAudit?.waitingPeriodAlertsJson)
+      ? latestAudit.waitingPeriodAlertsJson.filter((item): item is string => typeof item === "string")
+      : [];
+    const readiness = await getClaimReadinessEvaluation(claim.id, waitingAlerts);
     const issueCount = docs.reduce(
       (sum, d) =>
         sum +
@@ -678,7 +682,7 @@ claimsRouter.get("/claims/:claimId/packet", async (req, res, next) => {
       packetOrder,
       documents: docs,
       auditSummary: {
-        acceptancePct: acceptance?.acceptancePossibilityPct,
+        readinessTier: readiness?.tier,
         totalBilledPaise: latestAudit?.totalBilledPaise,
         estimatedPayablePaise: latestAudit?.estimatedPayablePaise,
         issueCount,
@@ -700,7 +704,7 @@ export function buildDeterministicClaimQaAnswer(input: {
   question: string;
   insurerCode: string;
   claimType: string;
-  acceptancePct: number | null | undefined;
+  readinessTier: ReadinessTier | string;
   readinessPct: number;
   missingRequiredLabels: string[];
   actionRequiredLabels: string[];
@@ -734,7 +738,7 @@ export function buildDeterministicClaimQaAnswer(input: {
     steps.push("All required documents look consistent — click Confirm Flagged Details and download the Claim Packet PDF for submission.");
   }
 
-  const readinessLine = `${input.insurerCode.replace(/_/g, " ")} (${input.claimType}): ${input.readinessPct}% checklist readiness, ${input.acceptancePct ?? 0}% estimated acceptance (capped at 99%), estimated payable ${formatRupeesFromPaise(input.estimatedPayablePaise)}.`;
+  const readinessLine = `${input.insurerCode.replace(/_/g, " ")} (${input.claimType}): readiness tier ${input.readinessTier}, ${input.readinessPct}% checklist completeness, estimated payable ${formatRupeesFromPaise(input.estimatedPayablePaise)}.`;
   const numbered = steps.map((s, i) => `${i + 1}. ${s}`).join("\n");
   const extra = input.grievanceSummary ? `\n\nAudit Note: ${input.grievanceSummary}` : "";
   return `${readinessLine}\n\nRecommended next steps:\n${numbered}${extra}`;
@@ -786,14 +790,14 @@ claimsRouter.post("/claims/:claimId/qa", async (req, res, next) => {
       })
       .join("; ");
 
-    const waitingAlertsCount = Array.isArray(audit?.waitingPeriodAlertsJson)
-      ? audit.waitingPeriodAlertsJson.length
-      : 0;
-    const acceptance = await getClaimAcceptanceEvaluation(claim.id, waitingAlertsCount);
+    const waitingAlerts = Array.isArray(audit?.waitingPeriodAlertsJson)
+      ? audit.waitingPeriodAlertsJson.filter((item): item is string => typeof item === "string")
+      : [];
+    const readiness = await getClaimReadinessEvaluation(claim.id, waitingAlerts);
     const requiredDocs = (checklist?.requiredDocsJson as unknown as ChecklistDocRule[]) ?? [];
     const live = computeLiveClaimChecklist(requiredDocs, docs);
 
-    const summaryContext = `Claim ${claim.id} (${claim.insurerCode} ${claim.claimType}), status=${claim.status}, acceptancePossibilityPct=${acceptance?.acceptancePossibilityPct ?? "unknown"}% (max 99%), band=${acceptance?.band ?? "unknown"}, hospital=${claim.hospitalName ?? "unknown"}, diagnosis=${claim.diagnosis ?? "unknown"}, documents=[${docSummaries || "none"}], summary=${audit?.grievanceSummary ?? "none"}`;
+    const summaryContext = `Claim ${claim.id} (${claim.insurerCode} ${claim.claimType}), status=${claim.status}, readinessTier=${readiness?.tier ?? live.readinessTier}, checklistCompletenessPct=${live.readinessPct}%, hospital=${claim.hospitalName ?? "unknown"}, diagnosis=${claim.diagnosis ?? "unknown"}, documents=[${docSummaries || "none"}], summary=${audit?.grievanceSummary ?? "none"}`;
 
     let geminiReply: { output: string; maskedCount: number } | null = null;
     try {
@@ -827,7 +831,7 @@ claimsRouter.post("/claims/:claimId/qa", async (req, res, next) => {
           question,
           insurerCode: claim.insurerCode,
           claimType: claim.claimType,
-          acceptancePct: acceptance?.acceptancePossibilityPct ?? live.acceptancePossibilityPct,
+          readinessTier: readiness?.tier ?? live.readinessTier,
           readinessPct: live.readinessPct,
           missingRequiredLabels,
           actionRequiredLabels,
@@ -850,6 +854,57 @@ claimsRouter.post("/claims/:claimId/qa", async (req, res, next) => {
       maskedPiiCount: geminiReply.maskedCount,
       mode: "gemini-pii-masked",
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Record real insurer claim outcome (owner only) with a non-PII readiness snapshot for calibration
+ */
+claimsRouter.post("/claims/:claimId/outcome", async (req, res, next) => {
+  try {
+    const claim = await prisma.claim.findUnique({ where: { id: req.params.claimId } });
+    if (!claim) throw new HttpError(404, "Claim not found");
+    if (claim.userId !== req.user!.userId) {
+      throw new HttpError(403, "Forbidden: only the claim owner can record an outcome");
+    }
+
+    const body = z
+      .object({
+        outcome: z.nativeEnum(OutcomeType),
+        reasonCode: z.string().trim().min(1).max(120).optional().nullable(),
+        submittedAt: z.coerce.date().optional(),
+      })
+      .parse(req.body);
+
+    const latestAudit = await prisma.claimAudit.findFirst({
+      where: { claimId: claim.id },
+      orderBy: { createdAt: "desc" },
+    });
+    const waitingAlerts = Array.isArray(latestAudit?.waitingPeriodAlertsJson)
+      ? latestAudit.waitingPeriodAlertsJson.filter((item): item is string => typeof item === "string")
+      : [];
+    const readiness = await getClaimReadinessEvaluation(claim.id, waitingAlerts);
+
+    const created = await prisma.claimOutcome.create({
+      data: {
+        claimId: claim.id,
+        outcome: body.outcome,
+        reasonCode: body.reasonCode ?? null,
+        readinessTier: readiness?.tier ?? "NOT_READY",
+        factorKeysJson: (readiness?.factors.map((f) => f.factor) ?? []) as Prisma.InputJsonValue,
+        readinessSnapshot: serializeJson({
+          tier: readiness?.tier ?? "NOT_READY",
+          readinessScore: readiness?.readinessScore ?? 0,
+          factors: readiness?.factors ?? [],
+          policyRiskAlerts: readiness?.policyRiskAlerts ?? [],
+        }) as Prisma.InputJsonValue,
+        submittedAt: body.submittedAt ?? new Date(),
+      },
+    });
+
+    res.status(201).json({ outcome: serializeJson(created) });
   } catch (err) {
     next(err);
   }

@@ -14,11 +14,12 @@ import { TooltipProgressBar } from './ScanProgressTracker';
 import { ClaimOutcomeCard } from './ClaimOutcomeCard';
 import { downloadPdfFromTextReport } from '../utils/downloadReport';
 import {
-  AcceptanceBand,
-  AcceptanceFactorDto,
   ClaimAuditSummaryDto,
   ClaimChecklistResponseDto,
   InsurerCode,
+  PolicyRiskAlertDto,
+  ReadinessFactorDto,
+  ReadinessTier,
   apiJson,
   getAuthToken,
 } from '../lib/api';
@@ -295,66 +296,52 @@ export const InteractiveAuditWidget: React.FC<InteractiveAuditWidgetProps> = ({
   const roomCapCut =
     payoutEstimate?.roomRentProportionateDeductionRupees ??
     (roomCategory === 'deluxe_suite' ? Math.round(estimatedBill * 0.5) : 0);
-  const roomPenaltyPct = roomCategory === 'deluxe_suite' ? 12 : 0;
 
-  const localAcceptanceChance =
-    totalChecked === 0
-      ? 0
-      : Math.min(99, Math.max(0, Math.round(readinessPct * 0.99) - roomPenaltyPct));
+  const localReadinessScore =
+    totalChecked === 0 ? 0 : Math.max(0, Math.round(readinessPct));
 
-  const acceptanceChance = hasLiveBackendChecklist
-    ? typeof remoteChecklist?.acceptancePossibilityPct === 'number'
-      ? totalChecked === 0 && remoteChecklist.acceptancePossibilityPct <= 0
-        ? 0
-        : Math.min(99, Math.max(0, Math.round(remoteChecklist.acceptancePossibilityPct)))
-      : 0
-    : localAcceptanceChance;
-
-  const rejectionChance = 100 - acceptanceChance;
-
-  const computedBand: AcceptanceBand | undefined =
-    remoteChecklist?.acceptanceBand ||
-    (acceptanceChance === 0
+  const computedTier: ReadinessTier =
+    hasLiveBackendChecklist && remoteChecklist?.readinessTier
+      ? remoteChecklist.readinessTier
+      : totalChecked === 0 || totalChecked < totalRequired
       ? 'NOT_READY'
-      : acceptanceChance >= 80
-      ? 'HIGH'
-      : acceptanceChance >= 50
-      ? 'MODERATE'
-      : 'LOW');
+      : 'READY';
 
-  const localFactors: AcceptanceFactorDto[] = [];
+  const localFactors: ReadinessFactorDto[] = [];
   if (!hasLiveBackendChecklist) {
     if (totalChecked === 0) {
       localFactors.push({
-        factor: 'Documents not yet verified',
-        impactPct: -100,
+        factor: 'no_documents_verified',
+        severity: 'blocker',
         reason: 'Check off documents you hold or upload your bill for automated OCR verification.',
+        howToFix: 'Upload or select required claim documents before submission.',
       });
     } else if (totalChecked < totalRequired) {
       localFactors.push({
-        factor: `${totalRequired - totalChecked} required document(s) pending`,
-        impactPct: -(100 - readinessPct),
-        reason: 'Attach all mandatory documents to avoid TPA query delays.',
-      });
-    }
-    if (roomCategory === 'deluxe_suite') {
-      localFactors.push({
-        factor: 'Room rent above ₹5,000/day cap',
-        impactPct: -roomPenaltyPct,
-        reason: 'Room upgrades above typical 1% Sum Insured cap can trigger proportionate deduction.',
+        factor: 'missing_required_documents',
+        severity: 'blocker',
+        reason: `${totalRequired - totalChecked} required document(s) pending.`,
+        howToFix: 'Attach all mandatory insurer checklist documents to prevent TPA queries.',
       });
     }
   }
 
+  const localPolicyRisks: PolicyRiskAlertDto[] = [];
+  if (!hasLiveBackendChecklist && roomCategory === 'deluxe_suite') {
+    localPolicyRisks.push({
+      alert: 'room_rent_cap_exceeded',
+      severity: 'warning',
+      reason: 'Room upgrades above typical ₹5,000/day cap can trigger proportionate deduction.',
+      howToFix: 'Compare billed daily room rent with your policy single-room or 1% Sum Insured limit.',
+    });
+  }
+
   let riskLevel: 'Low' | 'Medium' | 'High' = 'High';
   let riskColor = 'text-rose-700 bg-rose-50 border-rose-200';
-  if (readinessPct === 0) {
-    riskLevel = 'High';
-    riskColor = 'text-rose-700 bg-rose-50 border-rose-200';
-  } else if (acceptanceChance >= 80) {
+  if (computedTier === 'READY') {
     riskLevel = 'Low';
     riskColor = 'text-emerald-800 bg-emerald-50 border-emerald-200';
-  } else if (acceptanceChance >= 50) {
+  } else if (computedTier === 'FIX_FIRST') {
     riskLevel = 'Medium';
     riskColor = 'text-amber-800 bg-amber-50 border-amber-200';
   }
@@ -404,8 +391,8 @@ export const InteractiveAuditWidget: React.FC<InteractiveAuditWidgetProps> = ({
       `Claim Type: ${claimType === 'cashless' ? 'Cashless Approval' : 'Reimbursement Claim'}`,
       !hasLiveBackendChecklist ? `Estimated Bill: Rs. ${estimatedBill.toLocaleString('en-IN')}` : '',
       !hasLiveBackendChecklist ? `Room Category: ${roomLabel}` : '',
-      `Checklist Readiness: ${readinessPct}% (${totalChecked} of ${totalRequired} documents ready)`,
-      `Estimated Acceptance Chance: ${acceptanceChance}% (Rejection Risk: ${rejectionChance}%)`,
+      `Checklist Completeness: ${readinessPct}% (${totalChecked} of ${totalRequired} documents ready)`,
+      `Readiness Tier: ${computedTier}`,
       estimatedDeductionRupees > 0
         ? `Estimated Deduction Impact: Rs. ${estimatedDeductionRupees.toLocaleString('en-IN')}`
         : '',
@@ -456,12 +443,8 @@ export const InteractiveAuditWidget: React.FC<InteractiveAuditWidgetProps> = ({
             </p>
             <p className="text-sm font-bold text-slate-900 tabular-nums">
               <span className="text-emerald-700">{readinessPct}% Complete</span>
-              {acceptanceChance > 0 && (
-                <>
-                  {' · '}
-                  <span className="text-slate-700">{acceptanceChance}% Acceptance</span>
-                </>
-              )}
+              {' · '}
+              <span className="text-slate-700">{computedTier.replace(/_/g, ' ')}</span>
             </p>
           </div>
           <span className={`text-xs font-semibold px-3 py-1 rounded-full border ${riskColor}`}>
@@ -825,9 +808,10 @@ export const InteractiveAuditWidget: React.FC<InteractiveAuditWidgetProps> = ({
           </div>
 
           <ClaimOutcomeCard
-            rawAcceptanceScore={acceptanceChance}
-            acceptanceBand={computedBand}
-            acceptanceFactors={remoteChecklist?.acceptanceFactors || localFactors}
+            readinessTier={computedTier}
+            readinessScore={remoteChecklist?.readinessScore ?? localReadinessScore}
+            readinessFactors={remoteChecklist?.readinessFactors || localFactors}
+            policyRiskAlerts={remoteChecklist?.policyRiskAlerts || localPolicyRisks}
             docCount={totalChecked}
           />
 

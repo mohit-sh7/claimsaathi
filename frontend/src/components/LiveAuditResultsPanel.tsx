@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  ClipboardCheck,
   Download,
   FileWarning,
   Info,
@@ -17,11 +18,13 @@ import {
 import {
   ClaimAuditSummaryDto,
   ClaimDocumentDto,
+  ClaimOutcomeType,
 } from '../lib/api';
 import {
   ClaimQaResponse,
   formatPaiseToInr,
   getSanitizedAuditNumbers,
+  recordClaimOutcome,
 } from '../lib/claimWorkflow';
 
 interface LiveAuditResultsPanelProps {
@@ -77,6 +80,36 @@ export const LiveAuditResultsPanel: React.FC<LiveAuditResultsPanelProps> = ({
   onDownloadPacket,
   onTriggerReupload,
 }) => {
+  const [selectedOutcome, setSelectedOutcome] = useState<ClaimOutcomeType | ''>('');
+  const [reasonCode, setReasonCode] = useState('');
+  const [outcomeSaving, setOutcomeSaving] = useState(false);
+  const [outcomeSaved, setOutcomeSaved] = useState<ClaimOutcomeType | null>(null);
+  const [outcomeError, setOutcomeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedOutcome('');
+    setReasonCode('');
+    setOutcomeSaved(null);
+    setOutcomeError(null);
+  }, [claimId]);
+
+  const handleSaveOutcome = async () => {
+    if (!claimId || !selectedOutcome || outcomeSaving) return;
+    setOutcomeSaving(true);
+    setOutcomeError(null);
+    try {
+      await recordClaimOutcome(claimId, {
+        outcome: selectedOutcome,
+        reasonCode: reasonCode.trim() || null,
+      });
+      setOutcomeSaved(selectedOutcome);
+    } catch (err) {
+      setOutcomeError(err instanceof Error ? err.message : 'Could not save outcome.');
+    } finally {
+      setOutcomeSaving(false);
+    }
+  };
+
   const extracted = docRecord?.extractedJson;
   const hasExtractedMeta = Boolean(
     extracted?.hospitalName ||
@@ -506,6 +539,77 @@ export const LiveAuditResultsPanel: React.FC<LiveAuditResultsPanelProps> = ({
             )}
           </AnimatePresence>
         </motion.div>
+      )}
+
+      {/* Optional post-submission insurer outcome tracking (non-PII readiness calibration) */}
+      {scanPhase === 'done' && claimId && (
+        <div className="rounded-xl border border-slate-200/90 bg-white p-3.5 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+              <ClipboardCheck className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Optional: Record Final Insurer Outcome</span>
+            </span>
+            <span className="text-[10px] text-slate-500">Helps calibrate readiness checks</span>
+          </div>
+
+          {outcomeSaved ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-2 text-[11px] text-emerald-900">
+              <span>
+                Recorded outcome: <strong>{outcomeSaved}</strong>
+                {reasonCode.trim() ? ` (${reasonCode.trim()})` : ''}. Thank you.
+              </span>
+              <button
+                type="button"
+                onClick={() => setOutcomeSaved(null)}
+                className="text-emerald-800 underline font-semibold cursor-pointer"
+              >
+                Update
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="grid grid-cols-4 gap-1.5">
+                {(['APPROVED', 'QUERIED', 'PARTIAL', 'REJECTED'] as ClaimOutcomeType[]).map(
+                  (choice) => (
+                    <button
+                      key={choice}
+                      type="button"
+                      onClick={() => setSelectedOutcome(choice)}
+                      className={`py-1.5 px-2 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                        selectedOutcome === choice
+                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {choice}
+                    </button>
+                  )
+                )}
+              </div>
+              {selectedOutcome && (
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={reasonCode}
+                    onChange={(e) => setReasonCode(e.target.value)}
+                    placeholder="Optional insurer reason code (e.g., DOC_SIGN_MISSING)"
+                    maxLength={120}
+                    className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-900 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                  <button
+                    type="button"
+                    disabled={outcomeSaving}
+                    onClick={() => void handleSaveOutcome()}
+                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                  >
+                    {outcomeSaving ? 'Saving...' : 'Save'}
+                  </button>
+                </div>
+              )}
+              {outcomeError && <p className="text-[11px] text-rose-700">{outcomeError}</p>}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
