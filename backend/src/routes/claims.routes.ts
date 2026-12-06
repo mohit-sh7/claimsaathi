@@ -17,7 +17,7 @@ import { generateClaimAuditReportPdf } from "../services/report.service";
 import { ChecklistDocRule } from "../services/classification.service";
 import { computeLiveClaimChecklist } from "./checklists.routes";
 import { callGeminiWithMaskedText } from "../services/piiMasker.service";
-import { runInsuranceRulesEngine } from "../services/rulesEngine.service";
+import { computePayoutEstimate } from "../services/payoutEstimate.service";
 import { formatDocumentChecksResponse } from "../services/signature.service";
 import {
   createSignedPreviewUrl,
@@ -67,73 +67,14 @@ claimsRouter.post("/payout-estimate", (req, res, next) => {
         sumInsuredRupees: z.number().positive(),
         policyRoomCapPerDayRupees: z.number().nonnegative(),
         actualRoomRentPerDayRupees: z.number().nonnegative(),
-        hospitalStayDays: z.number().int().positive().default(1),
+        hospitalStayDays: z.number().int().nonnegative().default(1),
         copayPct: z.number().min(0).max(100).default(0),
         consumablesRupees: z.number().nonnegative().default(0),
         deductibleRupees: z.number().nonnegative().default(0),
       })
       .parse(req.body);
 
-    const totalPaise = Math.round(body.totalHospitalBillRupees * 100);
-    const consumablesPaise = Math.round(body.consumablesRupees * 100);
-    const remainingPaise = Math.max(0, totalPaise - consumablesPaise);
-
-    const result = runInsuranceRulesEngine({
-      lineItems: [
-        ...(consumablesPaise > 0
-          ? [
-              {
-                page: 1,
-                description: "Medical Consumables / Gloves / Syringes",
-                qty: 1,
-                ratePaise: consumablesPaise,
-                amountPaise: consumablesPaise,
-                minConfidence: 1,
-                rowText: "Consumables",
-              },
-            ]
-          : []),
-        {
-          page: 1,
-          description: "Hospital Room & Associated Treatment Charges",
-          qty: body.hospitalStayDays,
-          ratePaise: Math.round(remainingPaise / body.hospitalStayDays),
-          amountPaise: remainingPaise,
-          minConfidence: 1,
-          rowText: "Hospitalization",
-        },
-      ],
-      overrideTotalBilledPaise: totalPaise,
-      billedRoomRatePerDayPaise: Math.round(body.actualRoomRentPerDayRupees * 100),
-      policy: {
-        sumInsuredPaise: BigInt(Math.round(body.sumInsuredRupees * 100)),
-        inceptionDate: new Date("2020-01-01"),
-        roomRentCapPaise: BigInt(Math.round(body.policyRoomCapPerDayRupees * 100)),
-        copayPct: body.copayPct,
-        deductiblePaise: BigInt(Math.round(body.deductibleRupees * 100)),
-        subLimitsJson: {},
-        waitingPeriodsJson: {},
-      },
-      nonPayableRules: [
-        {
-          listNumber: 2,
-          slNo: 1,
-          itemName: "Non-Payable Consumables",
-          category: "Consumables",
-          keywords: ["consumables", "gloves", "syringes"],
-        },
-      ],
-    });
-
-    res.json({
-      totalHospitalBillRupees: Number(result.totalBilledPaise) / 100,
-      roomRentProportionateDeductionRupees: Number(result.roomRentDeductionPaise) / 100,
-      nonPayableConsumablesRupees: Number(result.nonPayableDeductionPaise) / 100,
-      copayShareRupees: Number(result.copayDeductionPaise) / 100,
-      deductibleRupees: Number(result.deductibleAppliedPaise) / 100,
-      expectedNetBankCreditRupees: Number(result.estimatedPayablePaise) / 100,
-      proportionateCutRatio: result.proportionateCutRatio,
-    });
+    res.json(computePayoutEstimate(body));
   } catch (err) {
     next(err);
   }

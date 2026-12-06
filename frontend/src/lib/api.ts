@@ -18,6 +18,26 @@ export type ReadinessTier = 'READY' | 'FIX_FIRST' | 'NOT_READY';
 export type AcceptanceBand = ReadinessTier;
 export type ClaimOutcomeType = 'APPROVED' | 'QUERIED' | 'REJECTED' | 'PARTIAL';
 
+export interface PayoutEstimateDto {
+  totalHospitalBillRupees: number;
+  netApprovedPayoutRupees: number;
+  roomRentExcessRupees: number;
+  roomRentDeductionRupees: number;
+  consumablesDeductionRupees: number;
+  copayDeductionRupees: number;
+  deductibleDeductionRupees: number;
+  sumInsuredCapDeductionRupees: number;
+  totalOutOfPocketRupees: number;
+  coveragePercent: number;
+  // Backwards-compatible fields
+  expectedNetBankCreditRupees?: number;
+  roomRentProportionateDeductionRupees?: number;
+  nonPayableConsumablesRupees?: number;
+  copayShareRupees?: number;
+  deductibleRupees?: number;
+  proportionateCutRatio?: number;
+}
+
 export interface StoredUserProfile {
   id?: string;
   name: string;

@@ -17,6 +17,7 @@ import {
   ClaimAuditSummaryDto,
   ClaimChecklistResponseDto,
   InsurerCode,
+  PayoutEstimateDto,
   PolicyRiskAlertDto,
   ReadinessFactorDto,
   ReadinessTier,
@@ -50,16 +51,6 @@ interface BackendChecklistTemplateDto {
     irdaiTip?: string;
     requiredFor?: string;
   }>;
-}
-
-interface PayoutEstimateResultDto {
-  totalHospitalBillRupees?: number;
-  roomRentProportionateDeductionRupees?: number;
-  nonPayableConsumablesRupees?: number;
-  copayShareRupees?: number;
-  deductibleRupees?: number;
-  expectedNetBankCreditRupees?: number;
-  proportionateCutRatio?: number;
 }
 
 interface InteractiveAuditWidgetProps {
@@ -112,7 +103,7 @@ export const InteractiveAuditWidget: React.FC<InteractiveAuditWidgetProps> = ({
   const [remoteAudit, setRemoteAudit] = useState<ClaimAuditSummaryDto | null>(null);
   const [templateItems, setTemplateItems] = useState<typeof INITIAL_CHECKLIST | null>(null);
   const [templateInsurerLabel, setTemplateInsurerLabel] = useState<string>('');
-  const [payoutEstimate, setPayoutEstimate] = useState<PayoutEstimateResultDto | null>(null);
+  const [payoutEstimate, setPayoutEstimate] = useState<PayoutEstimateDto | null>(null);
   // Start with 0 checked so readiness is never pre-faked before user interaction or document scan
   const [checkedDocs, setCheckedDocs] = useState<Record<string, boolean>>({});
 
@@ -237,7 +228,7 @@ export const InteractiveAuditWidget: React.FC<InteractiveAuditWidgetProps> = ({
     let cancelled = false;
     const roomCfg = ROOM_ESTIMATE_PARAMS[roomCategory];
     const timer = window.setTimeout(() => {
-      apiJson<PayoutEstimateResultDto>(
+      apiJson<PayoutEstimateDto>(
         '/api/payout-estimate',
         {
           method: 'POST',
