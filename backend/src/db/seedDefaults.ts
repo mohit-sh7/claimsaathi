@@ -83,7 +83,7 @@ const INSURERS = [
   { code: "NEW_INDIA", name: "The New India Assurance Co. Ltd." },
 ];
 
-const IRDAI_NON_PAYABLES = [
+export const IRDAI_NON_PAYABLES = [
   { listNumber: 1, slNo: 1, itemName: "Baby Food / Formula", category: "Toiletries & Consumables", keywords: ["baby food", "lactogen", "cerelac", "infant formula"] },
   { listNumber: 1, slNo: 2, itemName: "Baby Utilities Charges", category: "Toiletries & Consumables", keywords: ["baby utility", "pampers", "baby wipes"] },
   { listNumber: 1, slNo: 3, itemName: "Beauty Services / Grooming", category: "Non-Medical", keywords: ["beauty", "haircut", "shaving kit", "razor"] },

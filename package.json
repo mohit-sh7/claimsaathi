@@ -14,6 +14,8 @@
     "test:backend": "npx --prefix backend tsx --test --test-concurrency=1 backend/tests/*.test.ts",
     "test:ocr": "npm --prefix ocr-service test",
     "test:all": "npm run test:backend && npm run test:ocr",
+    "eval:signature": "node eval/runSignatureEval.mjs",
+    "eval:nonpayable": "npx --prefix backend tsx eval/runNonPayableEval.ts",
     "prisma:generate": "npm --prefix backend run prisma:generate",
     "prisma:migrate": "npm --prefix backend run prisma:migrate",
     "prisma:seed": "npm --prefix backend run prisma:seed",
