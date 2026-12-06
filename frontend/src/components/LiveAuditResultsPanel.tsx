@@ -311,6 +311,7 @@ export const LiveAuditResultsPanel: React.FC<LiveAuditResultsPanelProps> = ({
                         item.item ||
                         item.category ||
                         'Flagged expense item';
+                      const isAiSuggested = item.listNumber === 0;
                       const ruleText = item.matchedRule || item.reason || item.category;
 
                       return (
@@ -323,13 +324,24 @@ export const LiveAuditResultsPanel: React.FC<LiveAuditResultsPanelProps> = ({
                               {titleText}
                               {item.category && item.description ? ` (${item.category})` : ''}
                             </span>
-                            <span className="font-mono font-bold text-rose-700 shrink-0">
-                              {item.amountPaise !== undefined
-                                ? formatPaiseToInr(item.amountPaise)
-                                : item.amountRupees !== undefined
-                                ? `₹${Math.round(item.amountRupees).toLocaleString('en-IN')}`
-                                : 'Deducted'}
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isAiSuggested ? (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-semibold">
+                                  AI-suggested, verify
+                                </span>
+                              ) : item.listNumber && item.listNumber > 0 ? (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-semibold">
+                                  List {item.listNumber}
+                                </span>
+                              ) : null}
+                              <span className="font-mono font-bold text-rose-700">
+                                {item.amountPaise !== undefined
+                                  ? formatPaiseToInr(item.amountPaise)
+                                  : item.amountRupees !== undefined
+                                  ? `₹${Math.round(item.amountRupees).toLocaleString('en-IN')}`
+                                  : 'Deducted'}
+                              </span>
+                            </div>
                           </div>
                           {ruleText && (
                             <p className="text-[10px] text-slate-500 leading-snug">{ruleText}</p>

@@ -17,7 +17,101 @@ interface StoredOtpRecord {
 
 const OTP_TTL_SECONDS = 300;
 const MAX_OTP_ATTEMPTS = 5;
+const OTP_COOLDOWN_SECONDS = 60;
+const OTP_DAILY_CAP = 5;
+const OTP_DAILY_WINDOW_SECONDS = 24 * 60 * 60;
+
 const otpFallbackStore = new Map<string, StoredOtpRecord>();
+const otpCooldownFallback = new Map<string, number>();
+const otpDailyFallback = new Map<string, { count: number; resetAt: number }>();
+let warnedOtpSecretFallback = false;
+
+export function resetOtpQuotaStore(): void {
+  otpCooldownFallback.clear();
+  otpDailyFallback.clear();
+}
+
+function getOtpHmacSecret(): string {
+  const configured = env.OTP_HMAC_SECRET?.trim();
+  if (configured) return configured;
+  if (!warnedOtpSecretFallback) {
+    warnedOtpSecretFallback = true;
+    logger.warn(
+      { env: env.NODE_ENV },
+      "otp_hmac_secret_unset_falling_back_to_jwt_secret"
+    );
+  }
+  return env.JWT_SECRET;
+}
+
+export async function enforceOtpRequestQuota(
+  channel: OtpChannel,
+  target: string,
+  nowMs = Date.now()
+): Promise<void> {
+  const cooldownKey = `claimsaathi:otp_cd:${channel}:${target}`;
+  const dailyKey = `claimsaathi:otp_daily:${channel}:${target}`;
+
+  if (process.env.NODE_ENV !== "test") {
+    try {
+      const redis = getRedisConnection();
+      const cdTtl = await redis.ttl(cooldownKey);
+      if (cdTtl > 0) {
+        throw new HttpError(
+          429,
+          `Please wait ${cdTtl}s before requesting another OTP for this ${channel}.`
+        );
+      }
+
+      const dailyCount = await redis.incr(dailyKey);
+      if (dailyCount === 1) {
+        await redis.expire(dailyKey, OTP_DAILY_WINDOW_SECONDS);
+      }
+      if (dailyCount > OTP_DAILY_CAP) {
+        throw new HttpError(
+          429,
+          `Daily OTP limit (${OTP_DAILY_CAP}/day) reached for this ${channel}. Please try again tomorrow.`
+        );
+      }
+
+      await redis.set(cooldownKey, "1", "EX", OTP_COOLDOWN_SECONDS);
+      return;
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      logger.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        "otp_quota_redis_fallback"
+      );
+    }
+  }
+
+  const cdUntil = otpCooldownFallback.get(cooldownKey) ?? 0;
+  if (cdUntil > nowMs) {
+    const waitSec = Math.max(1, Math.ceil((cdUntil - nowMs) / 1000));
+    throw new HttpError(
+      429,
+      `Please wait ${waitSec}s before requesting another OTP for this ${channel}.`
+    );
+  }
+
+  const daily = otpDailyFallback.get(dailyKey);
+  if (!daily || daily.resetAt <= nowMs) {
+    otpDailyFallback.set(dailyKey, {
+      count: 1,
+      resetAt: nowMs + OTP_DAILY_WINDOW_SECONDS * 1000,
+    });
+  } else {
+    if (daily.count >= OTP_DAILY_CAP) {
+      throw new HttpError(
+        429,
+        `Daily OTP limit (${OTP_DAILY_CAP}/day) reached for this ${channel}. Please try again tomorrow.`
+      );
+    }
+    daily.count += 1;
+  }
+
+  otpCooldownFallback.set(cooldownKey, nowMs + OTP_COOLDOWN_SECONDS * 1000);
+}
 
 export function normalizeIndianPhone(raw: string): string | null {
   const digits = raw.replace(/[^\d]/g, "");
@@ -55,7 +149,7 @@ export function generateSecureOtpCode(): string {
 
 function hashOtpCode(channel: OtpChannel, target: string, code: string): string {
   return crypto
-    .createHmac("sha256", env.JWT_SECRET)
+    .createHmac("sha256", getOtpHmacSecret())
     .update(`${channel}:${target}:${code}`)
     .digest("hex");
 }

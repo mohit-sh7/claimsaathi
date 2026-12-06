@@ -62,6 +62,7 @@ export interface AuditReportData {
     description?: string;
     category?: string;
     amountPaise?: number;
+    listNumber?: number;
   }>;
   waitingPeriodAlerts: string[];
   grievanceSummary: string | null;
@@ -426,9 +427,15 @@ export async function buildClaimAuditReportPdf(data: AuditReportData): Promise<B
     });
     for (const item of data.nonPayableItems.slice(0, 15)) {
       const label = item.description || item.itemName || "Non-payable item";
+      const listTag =
+        item.listNumber === 0
+          ? " [AI-suggested, verify]"
+          : item.listNumber && item.listNumber > 0
+            ? ` [Annexure I List ${item.listNumber}]`
+            : "";
       const cat = item.category ? ` [${item.category}]` : "";
       const amt = item.amountPaise ? ` - ${formatRupeesAscii(item.amountPaise)}` : "";
-      writer.drawParagraph(`- ${label}${cat}${amt}`, { size: 8.6, indent: 14 });
+      writer.drawParagraph(`- ${label}${cat}${listTag}${amt}`, { size: 8.6, indent: 14 });
     }
   } else {
     writer.drawParagraph("No IRDAI Annexure-I non-payable deductions detected.", {

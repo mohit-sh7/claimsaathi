@@ -9,6 +9,7 @@ import { requireAuth, signJwt } from "../middleware/auth";
 import { HttpError } from "../middleware/errorHandler";
 import {
   OtpChannel,
+  enforceOtpRequestQuota,
   generateSecureOtpCode,
   maskOtpTarget,
   normalizeEmail,
@@ -157,6 +158,8 @@ authRouter.post("/otp-request", async (req, res, next) => {
         throw new HttpError(404, `No ClaimSaathi account found for this ${channel}.`);
       }
     }
+
+    await enforceOtpRequestQuota(channel, target);
 
     const code = generateSecureOtpCode();
     await saveOtpRecord(channel, target, code, 300);

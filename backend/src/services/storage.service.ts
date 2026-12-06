@@ -135,6 +135,17 @@ export async function deleteObject(objectKey: string): Promise<void> {
   await fs.rm(filePath, { force: true });
 }
 
+const PREVIEW_TOKEN_AUDIENCE = "claimsaathi-preview";
+
+function getPreviewTokenSecret(): string {
+  const configured = env.PREVIEW_TOKEN_SECRET?.trim();
+  if (configured) return configured;
+  return crypto
+    .createHmac("sha256", env.JWT_SECRET)
+    .update("claimsaathi:preview_token_secret")
+    .digest("hex");
+}
+
 export async function createSignedPreviewUrl(
   objectKey: string,
   documentId: string,
@@ -156,11 +167,11 @@ export async function createSignedPreviewUrl(
     return { url, expiresInSeconds };
   }
 
-  // Local signed token URL verified by preview endpoint
+  // Local signed token URL verified by preview endpoint (distinct secret + aud/typ)
   const token = jwt.sign(
-    { purpose: "doc_preview", objectKey, documentId, mimeType },
-    env.JWT_SECRET,
-    { expiresIn: expiresInSeconds }
+    { typ: "doc_preview", purpose: "doc_preview", objectKey, documentId, mimeType },
+    getPreviewTokenSecret(),
+    { expiresIn: expiresInSeconds, audience: PREVIEW_TOKEN_AUDIENCE }
   );
   return {
     url: `/api/documents/preview?token=${encodeURIComponent(token)}`,
@@ -173,13 +184,22 @@ export function verifyLocalPreviewToken(token: string): {
   documentId: string;
   mimeType: string;
 } {
-  const decoded = jwt.verify(token, env.JWT_SECRET) as {
+  const decoded = jwt.verify(token, getPreviewTokenSecret(), {
+    audience: PREVIEW_TOKEN_AUDIENCE,
+  }) as {
+    typ?: string;
     purpose?: string;
     objectKey?: string;
     documentId?: string;
     mimeType?: string;
   };
-  if (decoded.purpose !== "doc_preview" || !decoded.objectKey || !decoded.documentId || !decoded.mimeType) {
+  if (
+    decoded.typ !== "doc_preview" ||
+    decoded.purpose !== "doc_preview" ||
+    !decoded.objectKey ||
+    !decoded.documentId ||
+    !decoded.mimeType
+  ) {
     throw new Error("Invalid preview token");
   }
   return {

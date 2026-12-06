@@ -152,8 +152,8 @@ export function runInsuranceRulesEngine(params: {
       nonPayableItems.push({
         description: item.description,
         amountPaise: item.amountPaise,
-        matchedRule: `AI Classified: ${llmMatch.reason}`,
-        listNumber: 1,
+        matchedRule: `AI-suggested, verify: ${llmMatch.reason}`,
+        listNumber: 0,
         category: llmMatch.category,
       });
     }

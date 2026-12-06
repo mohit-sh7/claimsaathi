@@ -7,8 +7,9 @@ export interface MaskedPiiResult {
 }
 
 /**
- * Stage 3: Mask Aadhaar, PAN, phone numbers, emails, patient names,
- * and policy/UHID numbers into reversible tokens BEFORE any cloud LLM call.
+ * Stage 3: Mask Aadhaar, PAN, Indian phone numbers, emails, labelled patient/insured names,
+ * dates of birth, labelled addresses, and policy/UHID/member/TPA IDs into reversible tokens
+ * BEFORE any cloud LLM call.
  */
 export function maskPii(input: string): MaskedPiiResult {
   const tokenMap: Record<string, string> = {};
@@ -57,7 +58,23 @@ export function maskPii(input: string): MaskedPiiResult {
     }
   );
 
-  // 6. Policy / UHID / Member ID numbers
+  // 6. Dates of Birth (labelled DOB / Date of Birth / Birth Date)
+  text = text.replace(
+    /(\b(?:date\s*of\s*birth|d\.?\s*o\.?\s*b\.?|birth\s*date)\s*[:\-]?\s*)(\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})/gi,
+    (_full, prefix: string, dobVal: string) => `${prefix}${replaceWithToken("DOB", dobVal)}`
+  );
+
+  // 7. Labelled Residential / Patient / Mailing Addresses
+  text = text.replace(
+    /(\b(?:(?:residential|permanent|communication|mailing|patient)\s+)?address\s*[:\-]\s*)([^\r\n]{6,140})/gi,
+    (_full, prefix: string, addrVal: string) => {
+      const cleanAddr = addrVal.trim();
+      if (!cleanAddr) return _full;
+      return `${prefix}${replaceWithToken("ADDRESS", cleanAddr)}`;
+    }
+  );
+
+  // 8. Policy / UHID / Member ID numbers
   text = text.replace(
     /(\b(?:policy\s*(?:no|number)|uhid|member\s*id|tpa\s*id)\s*[:\-#]?\s*)([A-Z0-9\/-]{5,30})/gi,
     (_full, prefix: string, idVal: string) => `${prefix}${replaceWithToken("POLICY_ID", idVal)}`

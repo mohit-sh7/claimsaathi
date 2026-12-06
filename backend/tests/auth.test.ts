@@ -2,12 +2,21 @@ process.env.NODE_ENV = "test";
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { env } from "../src/config/env";
+import express from "express";
+import type { AddressInfo } from "node:net";
+import jwt from "jsonwebtoken";
+import { UserRole } from "@prisma/client";
+import { createApp } from "../src/app";
+import { DEFAULT_JWT_SECRET, DEFAULT_LOCAL_ENC_KEY, env, validateRuntimeEnv } from "../src/config/env";
+import { createRateLimiter } from "../src/middleware/rateLimit";
+import { createSignedPreviewUrl } from "../src/services/storage.service";
 import {
+  enforceOtpRequestQuota,
   generateSecureOtpCode,
   maskOtpTarget,
   normalizeEmail,
   normalizeIndianPhone,
+  resetOtpQuotaStore,
   saveOtpRecord,
   sendEmailOtp,
   sendPhoneOtp,
@@ -125,6 +134,114 @@ test("sendPhoneOtp dispatches through Twilio when TWILIO_* env vars are configur
     env.TWILIO_ACCOUNT_SID = prevSid;
     env.TWILIO_AUTH_TOKEN = prevToken;
     env.TWILIO_FROM_NUMBER = prevFrom;
+  }
+});
+
+test("Preview tokens and non-access JWTs cannot be used as Bearer tokens on /api/claims routes", async () => {
+  const prevDriver = env.STORAGE_DRIVER;
+  env.STORAGE_DRIVER = "local";
+  try {
+    const preview = await createSignedPreviewUrl("claims/c1/doc.pdf", "doc-1", "application/pdf");
+    const previewToken = decodeURIComponent(preview.url.split("token=")[1] ?? "");
+    assert.ok(previewToken.length > 10);
+
+    // Token signed with JWT_SECRET but lacking typ="access" (simulating token confusion)
+    const missingTypToken = jwt.sign(
+      { userId: "11111111-1111-4111-8111-111111111111", role: UserRole.PATIENT, name: "Test" },
+      env.JWT_SECRET
+    );
+    // Token carrying purpose claim must also be rejected even if typ="access"
+    const withPurposeToken = jwt.sign(
+      {
+        typ: "access",
+        purpose: "doc_preview",
+        userId: "11111111-1111-4111-8111-111111111111",
+        role: UserRole.PATIENT,
+        name: "Test",
+      },
+      env.JWT_SECRET
+    );
+
+    const app = createApp();
+    const server = app.listen(0);
+    await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+    const { port } = server.address() as AddressInfo;
+
+    try {
+      for (const badToken of [previewToken, missingTypToken, withPurposeToken]) {
+        const claimsRes = await fetch(`http://127.0.0.1:${port}/api/claims`, {
+          headers: { Authorization: `Bearer ${badToken}` },
+        });
+        assert.equal(claimsRes.status, 401);
+
+        const histRes = await fetch(`http://127.0.0.1:${port}/api/claims/history`, {
+          headers: { Authorization: `Bearer ${badToken}` },
+        });
+        assert.equal(histRes.status, 401);
+      }
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    env.STORAGE_DRIVER = prevDriver;
+  }
+});
+
+test("validateRuntimeEnv rejects unsafe defaults and missing production secrets", () => {
+  const validProd = {
+    ...env,
+    NODE_ENV: "production" as const,
+    JWT_SECRET: "super-long-production-jwt-secret-key-at-least-32-chars",
+    STORAGE_DRIVER: "local" as const,
+    LOCAL_STORAGE_ENC_KEY: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+    OCR_API_KEY: "prod-shared-ocr-key",
+  };
+  assert.doesNotThrow(() => validateRuntimeEnv(validProd));
+
+  assert.throws(() => validateRuntimeEnv({ ...validProd, JWT_SECRET: DEFAULT_JWT_SECRET }));
+  assert.throws(() => validateRuntimeEnv({ ...validProd, JWT_SECRET: "too-short-secret" }));
+  assert.throws(() => validateRuntimeEnv({ ...validProd, LOCAL_STORAGE_ENC_KEY: DEFAULT_LOCAL_ENC_KEY }));
+  assert.throws(() => validateRuntimeEnv({ ...validProd, LOCAL_STORAGE_ENC_KEY: "not-64-hex" }));
+  assert.throws(() => validateRuntimeEnv({ ...validProd, OCR_API_KEY: "" }));
+});
+
+test("enforceOtpRequestQuota enforces per-target cooldown and daily cap, and createRateLimiter caps IP bursts", async () => {
+  resetOtpQuotaStore();
+  const baseMs = 1_700_000_000_000;
+  try {
+    await enforceOtpRequestQuota("email", "quota@example.com", baseMs);
+    await assert.rejects(
+      () => enforceOtpRequestQuota("email", "quota@example.com", baseMs + 5_000),
+      (err: { status?: number }) => err.status === 429
+    );
+
+    // Advance past 60s cooldown for requests 2..5
+    for (let i = 1; i < 5; i += 1) {
+      await enforceOtpRequestQuota("email", "quota@example.com", baseMs + i * 70_000);
+    }
+
+    // 6th request within 24h hits daily cap
+    await assert.rejects(
+      () => enforceOtpRequestQuota("email", "quota@example.com", baseMs + 6 * 70_000),
+      (err: { status?: number }) => err.status === 429
+    );
+  } finally {
+    resetOtpQuotaStore();
+  }
+
+  const rlApp = express();
+  rlApp.get("/ping", createRateLimiter({ windowMs: 60_000, max: 2, skipInTest: false }), (_req, res) => {
+    res.json({ ok: true });
+  });
+  const srv = rlApp.listen(0);
+  await new Promise<void>((resolve) => srv.once("listening", () => resolve()));
+  const { port } = srv.address() as AddressInfo;
+  try {
+    assert.equal((await fetch(`http://127.0.0.1:${port}/ping`)).status, 200);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/ping`)).status, 200);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/ping`)).status, 429);
+  } finally {
+    await new Promise<void>((resolve) => srv.close(() => resolve()));
   }
 });
 

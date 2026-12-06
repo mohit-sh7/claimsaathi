@@ -75,8 +75,13 @@ services:
           property: connectionString
       - key: JWT_SECRET
         generateValue: true
-      - key: LOCAL_STORAGE_ENC_KEY
+      - key: OTP_HMAC_SECRET
         generateValue: true
+      - key: PREVIEW_TOKEN_SECRET
+        generateValue: true
+      - key: LOCAL_STORAGE_ENC_KEY
+        # Must be a non-default 64-char hex string in production (e.g. `openssl rand -hex 32`)
+        sync: false
       - key: STORAGE_DRIVER
         value: local
       - key: LOCAL_STORAGE_DIR

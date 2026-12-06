@@ -10,6 +10,10 @@ const boolFromEnv = z
     return val.toLowerCase() === "true" || val === "1";
   });
 
+export const DEFAULT_JWT_SECRET = "dev-change-this-to-a-long-random-secret-in-prod";
+export const DEFAULT_LOCAL_ENC_KEY =
+  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
@@ -20,8 +24,10 @@ const envSchema = z.object({
     .default("postgresql://claimsaathi:claimsaathi_dev_pw@localhost:5433/claimsaathi?schema=public"),
   REDIS_URL: z.string().default("redis://localhost:6379"),
 
-  JWT_SECRET: z.string().min(8).default("dev-change-this-to-a-long-random-secret-in-prod"),
+  JWT_SECRET: z.string().min(8).default(DEFAULT_JWT_SECRET),
   JWT_EXPIRES_IN: z.string().default("7d"),
+  OTP_HMAC_SECRET: z.string().optional(),
+  PREVIEW_TOKEN_SECRET: z.string().optional(),
 
   OCR_SERVICE_URL: z
     .string()
@@ -46,7 +52,7 @@ const envSchema = z.object({
   LOCAL_STORAGE_DIR: z.string().default("./.local-encrypted-storage"),
   LOCAL_STORAGE_ENC_KEY: z
     .string()
-    .default("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+    .default(DEFAULT_LOCAL_ENC_KEY),
   SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
 
   S3_ENDPOINT: z.string().optional(),
@@ -76,4 +82,29 @@ const envSchema = z.object({
   SMTP_FROM: z.string().optional(),
 });
 
+export function validateRuntimeEnv(target: z.infer<typeof envSchema>): void {
+  if (target.NODE_ENV !== "production") return;
+
+  const issues: string[] = [];
+  if (!target.JWT_SECRET || target.JWT_SECRET === DEFAULT_JWT_SECRET || target.JWT_SECRET.length < 32) {
+    issues.push("JWT_SECRET must be at least 32 characters and not the default placeholder in production.");
+  }
+  if (
+    target.STORAGE_DRIVER === "local" &&
+    (target.LOCAL_STORAGE_ENC_KEY === DEFAULT_LOCAL_ENC_KEY ||
+      !/^[0-9a-fA-F]{64}$/.test(target.LOCAL_STORAGE_ENC_KEY))
+  ) {
+    issues.push(
+      "LOCAL_STORAGE_ENC_KEY must be a non-default 64-character hex string when STORAGE_DRIVER=local in production."
+    );
+  }
+  if (!target.OCR_API_KEY.trim()) {
+    issues.push("OCR_API_KEY must be set in production.");
+  }
+  if (issues.length > 0) {
+    throw new Error(`Unsafe production configuration:\n- ${issues.join("\n- ")}`);
+  }
+}
+
 export const env = envSchema.parse(process.env);
+validateRuntimeEnv(env);

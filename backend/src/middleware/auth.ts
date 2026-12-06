@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { UserRole } from "@prisma/client";
+import { z } from "zod";
 import { env } from "../config/env";
 
 export interface AuthUser {
@@ -8,6 +9,13 @@ export interface AuthUser {
   role: UserRole;
   name: string;
 }
+
+const accessTokenPayloadSchema = z.object({
+  typ: z.literal("access"),
+  userId: z.string().uuid(),
+  role: z.nativeEnum(UserRole),
+  name: z.string(),
+});
 
 declare global {
   namespace Express {
@@ -18,9 +26,18 @@ declare global {
 }
 
 export function signJwt(payload: AuthUser): string {
-  return jwt.sign(payload, env.JWT_SECRET, {
-    expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"],
-  });
+  return jwt.sign(
+    {
+      userId: payload.userId,
+      role: payload.role,
+      name: payload.name,
+      typ: "access",
+    },
+    env.JWT_SECRET,
+    {
+      expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions["expiresIn"],
+    }
+  );
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
@@ -32,8 +49,21 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 
   const token = authHeader.slice("Bearer ".length).trim();
   try {
-    const decoded = jwt.verify(token, env.JWT_SECRET) as AuthUser;
-    req.user = decoded;
+    const raw = jwt.verify(token, env.JWT_SECRET);
+    if (!raw || typeof raw !== "object" || "purpose" in raw) {
+      res.status(401).json({ error: "Invalid or expired token" });
+      return;
+    }
+    const parsed = accessTokenPayloadSchema.safeParse(raw);
+    if (!parsed.success) {
+      res.status(401).json({ error: "Invalid or expired token" });
+      return;
+    }
+    req.user = {
+      userId: parsed.data.userId,
+      role: parsed.data.role,
+      name: parsed.data.name,
+    };
     next();
   } catch {
     res.status(401).json({ error: "Invalid or expired token" });

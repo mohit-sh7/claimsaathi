@@ -232,10 +232,15 @@ export async function verifyClaimDocumentRelevanceWithLlm(
     return null;
   }
 
+  // Strip control characters/newlines and isolate filename inside UNTRUSTED_OCR_DATA so it cannot inject instructions
+  const sanitizedFilename =
+    originalFilename.replace(/[\x00-\x1F\x7F\r\n]+/g, " ").trim().slice(0, 80) || "unknown";
   const excerpt = rawOcrText.slice(0, 1200);
+  const untrustedPayload = `Filename hint (untrusted metadata): ${sanitizedFilename}\n\n${excerpt}`;
+
   const instruction = [
     `You are a strict document gatekeeper for ClaimSaathi, an Indian health insurance claim verification platform.`,
-    `Determine whether the uploaded file (filename hint: "${originalFilename.slice(0, 80)}") is related to medical care, healthcare billing, or health insurance claims.`,
+    `Determine whether the uploaded document (and its untrusted filename hint inside UNTRUSTED_OCR_DATA) is related to medical care, healthcare billing, or health insurance claims.`,
     `Relevant (isRelevant=true): hospital/clinic bills or invoices, discharge summaries, doctor prescriptions, pharmacy/chemist bills, diagnostic/lab/radiology reports, health insurance policy/claim forms/TPA letters, payment receipts explicitly for hospital/medical bills, or patient KYC IDs (Aadhaar, PAN, Health Card).`,
     `Irrelevant (isRelevant=false): restaurant/food delivery bills, grocery/shopping receipts, electricity/water/mobile/internet bills, travel/movie tickets, resumes, school notes, random articles, screenshots, or anything unrelated to medical treatment or health insurance.`,
     `Return valid JSON ONLY with keys:`,
@@ -245,7 +250,7 @@ export async function verifyClaimDocumentRelevanceWithLlm(
   ].join("\n");
 
   try {
-    const res = await callGeminiJson<Partial<DocumentRelevanceResult>>(excerpt, instruction, fetchImpl, 2_800);
+    const res = await callGeminiJson<Partial<DocumentRelevanceResult>>(untrustedPayload, instruction, fetchImpl, 2_800);
     if (!res || typeof res.data.isRelevant !== "boolean") return null;
 
     return {
