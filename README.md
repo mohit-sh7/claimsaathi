@@ -15,7 +15,7 @@
 
 ---
 
-**ClaimSaathi** helps Indian policyholders verify hospital bills, discharge summaries, prescriptions, and claim forms **before** submission to an insurer or TPA — surfacing missing signatures, IRDAI Annexure I non-payable deductions, bill total mismatches, room-rent cap cuts, and real-time acceptance probability (`<= 99%`) directly on top of the scanned document.
+**ClaimSaathi** helps Indian policyholders verify hospital bills, discharge summaries, prescriptions, and claim forms **before** submission to an insurer or TPA — surfacing missing signatures, IRDAI Annexure I non-payable deductions, bill total mismatches, room-rent cap cuts, document readiness tiers (`READY`, `FIX_FIRST`, `NOT_READY`), and separate policy risk alerts directly on top of the scanned document.
 
 ## Monorepo Architecture
 
@@ -24,6 +24,7 @@ claimsaathi/
 ├── frontend/       # React 19 + Vite web app + Nginx proxy Dockerfile (Port 5173)
 ├── backend/        # Express + Prisma + PostgreSQL + BullMQ API & worker Dockerfile (Port 4000)
 ├── ocr-service/    # Decoupled OCR + ONNX signature detection microservice Dockerfile (Port 3000)
+├── eval/           # Signature detection & non-payable accuracy evaluation harness (synthetic smoke + git-ignored real/)
 ├── docs/           # Cross-service technical & privacy architecture docs
 ├── docker-compose.yml  # Full-stack 5-container orchestration (one-command startup)
 ├── render.yaml         # Render Blueprint for cloud deployment
@@ -38,7 +39,7 @@ flowchart LR
     API --> Vault[("AES-256-GCM Vault<br/>Docker Volume / S3")]
     API -->|"BullMQ Async Job<br/>domainPrecheck=medical"| OCR["OCR Microservice<br/>ocr-service/ (:3000)"]
     OCR -->|"PaddleOCR / Tesseract / Vision<br/>+ ONNX Signature"| API
-    API -->|"PII-Masked Prompts Only"| Gemini["Google Gemini API"]
+    API -->|"Redacted Prompts (Email, PAN, Aadhaar, Phone,<br/>Labelled Name/DOB/Address, Policy ID)"| Gemini["Google Gemini API"]
 ```
 
 ---
@@ -55,12 +56,12 @@ flowchart LR
 
 ## Key Features Across the Stack
 
-- **Real Authentication:** Mobile OTP (Twilio / MSG91 / `devOtp` in dev), Email OTP (Resend / SMTP Nodemailer), Email & Password signup/login, and OTP Password Reset with HMAC-SHA256 hashed Redis storage (5-minute TTL, 5-attempt lockout).
+- **Real Authentication & Abuse Controls:** Mobile OTP (Twilio / MSG91 / `devOtp` in dev), Email OTP (Resend / SMTP Nodemailer), Email & Password signup/login, and OTP Password Reset with separate `OTP_HMAC_SECRET` HMAC-SHA256 hashed Redis storage (5-minute TTL, 5-attempt lockout), per-target request cooldowns/daily caps, Redis-backed IP rate limiting, Zod-validated `typ: "access"` bearer JWTs, and distinct `PREVIEW_TOKEN_SECRET` preview links.
 - **Persistent Background Scan Experience (`ScanSessionContext`):** Navigating between **Bill Scanner**, **Checklist**, **History Logs**, **Payout Calculator**, or refreshing mid-scan reconnects seamlessly to the running backend BullMQ job.
 - **Fast Domain Pre-Check Gatekeeper:** Unrelated files (food bills, utility invoices, resumes, bank statements) exit early at Page 1 via `domainPrecheck=medical` and deterministic rules before running heavy ONNX signature inference or multi-page OCR.
 - **Visual Mistake & Signature Highlights:** Normalized `0..1` color-coded bounding boxes rendered interactively on images and multi-page PDFs inside `frontend/`.
-- **Real Insurer Checklists & IRDAI Engine:** Live insurer rule templates (`GET /api/checklists`), deterministic integer-paise deductions (`IRDAI Annexure I`, proportionate room-rent cuts, co-pay), payout estimation (`POST /api/payout-estimate`), and acceptance probability capped at `99%`.
-- **Zero-PII Log History & Persistent Read Notifications:** `GET /api/claims/history` preserves operational scan & alert logs stripped of patient names, emails, phones, policy IDs, and raw filenames; `GET/PATCH /api/notifications` persists read state via `readAt` and supports bulk mark-all-read.
+- **Real Insurer Checklists, Readiness Tiers & IRDAI Engine:** Live insurer rule templates (`GET /api/checklists`), deterministic integer-paise deductions (`IRDAI Annexure I`, proportionate room-rent cuts, co-pay; AI fallback items marked `listNumber: 0` / `"AI-suggested, verify"`), shared server/client payout estimation (`POST /api/payout-estimate`), hard-blocker vs warning readiness tiers (`READY` | `FIX_FIRST` | `NOT_READY`) with separate policy risk alerts, and non-PII outcome logging (`POST /api/claims/:claimId/outcome`).
+- **Redacted LLM Prompts & Zero-PII Log History:** `piiMasker.service.ts` reversibly masks emails, PAN, Aadhaar, Indian phone numbers, labelled patient names, dates of birth, labelled addresses, and policy/UHID/claim IDs before Gemini calls. `GET /api/claims/history` preserves operational scan & alert logs stripped of personal identifiers and raw filenames.
 
 ---
 
@@ -141,8 +142,12 @@ Run all tests and production builds from the repository root:
 # Build backend + lint frontend + build frontend
 npm run build:all
 
-# Run backend unit suite (37 tests) + OCR unit/contract suite (32 tests)
+# Run backend + OCR unit/contract suites
 npm run test:all
+
+# Run synthetic evaluation smoke tests (supply eval/real/manifest.json for real benchmarks)
+npm run eval:signature
+npm run eval:nonpayable
 ```
 
 ### Cloud Deployment (Render Blueprint)
@@ -153,5 +158,5 @@ npm run test:all
 
 ## Security & GitHub Hygiene
 
-- All `.env` files, `ocr-service/credentials/google-credentials.json`, encrypted local uploads (`backend/.local-encrypted-storage/`), `ocr-service/uploads/*`, `ocr-service/processed/*`, Python `.venv/`, and `*.onnx` weights are excluded by the root [`.gitignore`](./.gitignore).
+- All `.env` files, `ocr-service/credentials/google-credentials.json`, encrypted local uploads (`backend/.local-encrypted-storage/`), `ocr-service/uploads/*`, `ocr-service/processed/*`, `eval/real/*` (except `.gitkeep`), Python `.venv/`, and `*.onnx` weights are excluded by the root [`.gitignore`](./.gitignore).
 - Never commit real API keys or patient documents. See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for privacy redaction boundaries.
