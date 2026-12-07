@@ -30,7 +30,9 @@ import {
   clearAuthSession,
   getStoredSession,
   registerUnauthorizedHandler,
+  saveAuthSession,
 } from './lib/api';
+import { completeFirebaseEmailLinkIfPresent } from './lib/firebaseAuth';
 
 import { AuditPage } from './pages/AuditPage';
 import { CalculatorPage } from './pages/CalculatorPage';
@@ -65,9 +67,47 @@ export default function App() {
     });
 
     const session = getStoredSession();
-    if (!session?.token) return;
-
     let cancelled = false;
+
+    completeFirebaseEmailLinkIfPresent()
+      .then(async (fbResult) => {
+        if (cancelled || !fbResult) return;
+        const authRes = await apiJson<{
+          token: string;
+          user: StoredUserProfile;
+        }>(
+          '/api/auth/firebase',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              idToken: fbResult.idToken,
+              name: fbResult.name,
+            }),
+          },
+          { skipUnauthorizedCallback: true }
+        );
+        if (cancelled || !authRes.token) return;
+        const userObj: StoredUserProfile = {
+          ...authRes.user,
+          email: authRes.user?.email || fbResult.email,
+          name: authRes.user?.name || fbResult.name,
+          isVerified: true,
+        };
+        saveAuthSession(authRes.token, userObj, true);
+        setCurrentUser(userObj);
+        setAuthModalOpen(false);
+      })
+      .catch(() => {
+        // Ignore invalid/expired email link or keep normal sign-in flow
+      });
+
+    if (!session?.token) {
+      return () => {
+        cancelled = true;
+        registerUnauthorizedHandler(null);
+      };
+    }
+
     apiJson<{ user?: StoredUserProfile } & StoredUserProfile>('/api/auth/me')
       .then((res) => {
         if (cancelled) return;

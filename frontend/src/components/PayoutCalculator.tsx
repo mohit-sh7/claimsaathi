@@ -1,23 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Calculator, CheckCircle2 } from 'lucide-react';
-import { apiJson } from '../lib/api';
-
-interface PayoutEstimateApiResponse {
-  netApprovedPayoutRupees?: number;
-  estimatedPayableRupees?: number;
-  estimatedPayablePaise?: number;
-  totalOutOfPocketRupees?: number;
-  outOfPocketRupees?: number;
-  roomRentExcessRupees?: number;
-  roomRentDeductionRupees?: number;
-  roomDeductionRupees?: number;
-  consumablesDeductionRupees?: number;
-  copayDeductionRupees?: number;
-  deductibleDeductionRupees?: number;
-  sumInsuredCapDeductionRupees?: number;
-  coveragePercent?: number;
-  note?: string;
-}
+import { PayoutEstimateDto, apiJson } from '../lib/api';
+import { computeLocalPayoutEstimate } from '../lib/payoutMath';
 
 export interface PayoutPreset {
   id: string;
@@ -53,7 +37,7 @@ export const PayoutCalculator: React.FC<PayoutCalculatorProps> = ({
   const [consumablesAmount, setConsumablesAmount] = useState<number>(18000);
   const [consumablesCovered, setConsumablesCovered] = useState<boolean>(false);
   const [deductibleRupees, setDeductibleRupees] = useState<number>(0);
-  const [apiEstimate, setApiEstimate] = useState<PayoutEstimateApiResponse | null>(null);
+  const [apiEstimate, setApiEstimate] = useState<PayoutEstimateDto | null>(null);
 
   useEffect(() => {
     if (!activePreset) return;
@@ -73,14 +57,12 @@ export const PayoutCalculator: React.FC<PayoutCalculatorProps> = ({
   // Local instant calculations (immediate UI baseline + offline fallback)
   const effectiveStayDays = Math.max(1, hospitalStayDays);
   const effectiveConsumables = consumablesCovered ? 0 : Math.min(consumablesAmount, totalBill);
-  const actualRoomRentTotal = Math.min(actualRoomRent * effectiveStayDays, totalBill);
-  const maxRoomRentAllowed = hasRoomCap ? roomRentCap * effectiveStayDays : actualRoomRentTotal;
 
   // Fetch live server payout estimate with 250ms debounce
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      apiJson<PayoutEstimateApiResponse>(
+      apiJson<PayoutEstimateDto>(
         '/api/payout-estimate',
         {
           method: 'POST',
@@ -125,57 +107,34 @@ export const PayoutCalculator: React.FC<PayoutCalculatorProps> = ({
     deductibleRupees,
   ]);
 
-  // 1. Room rent excess
-  const localRoomRentExcess = hasRoomCap ? Math.max(0, actualRoomRentTotal - maxRoomRentAllowed) : 0;
+  const localEstimate = computeLocalPayoutEstimate({
+    totalBill,
+    sumInsured,
+    hasRoomCap,
+    roomRentCap,
+    actualRoomRent,
+    hospitalStayDays: effectiveStayDays,
+    copayPercent,
+    consumablesAmount,
+    consumablesCovered,
+    deductibleRupees,
+  });
 
-  // 2. Proportionate deduction multiplier if room rent capped and actual > cap
-  const isRoomCapped = hasRoomCap && actualRoomRent > roomRentCap && actualRoomRent > 0;
-  const roomRatio = isRoomCapped ? roomRentCap / actualRoomRent : 1;
-  const associatedMedicalCharges = Math.max(0, totalBill - effectiveConsumables - actualRoomRentTotal);
-  const localRoomDeductionAmount = isRoomCapped
-    ? Math.round(associatedMedicalCharges * (1 - roomRatio))
-    : 0;
+  const hasLiveServerEstimate =
+    typeof apiEstimate?.netApprovedPayoutRupees === 'number' &&
+    Number.isFinite(apiEstimate.netApprovedPayoutRupees);
 
-  // 3. Consumables deduction (0 if covered via rider/policy)
-  const localConsumablesDeduction = effectiveConsumables;
-
-  // 4. Co-pay & deductible calculation on remaining eligible bill
-  const subtotalAfterRoom = Math.max(
-    0,
-    totalBill - localRoomRentExcess - localRoomDeductionAmount - localConsumablesDeduction - deductibleRupees
-  );
-  const localCopayDeduction = Math.round(subtotalAfterRoom * (copayPercent / 100));
-
-  // 5. Final Approved Payout (capped by Policy Sum Insured)
-  const rawApprovedPayout = Math.max(0, subtotalAfterRoom - localCopayDeduction);
-  const localNetApprovedPayout = sumInsured > 0 ? Math.min(rawApprovedPayout, sumInsured) : 0;
-  const localSumInsuredCapDeduction = Math.max(0, rawApprovedPayout - localNetApprovedPayout);
-
-  const serverNetRupees =
-    apiEstimate?.netApprovedPayoutRupees ??
-    apiEstimate?.estimatedPayableRupees ??
-    (typeof apiEstimate?.estimatedPayablePaise === 'number'
-      ? Math.round(apiEstimate.estimatedPayablePaise / 100)
-      : undefined);
-
-  const roomRentExcess = apiEstimate?.roomRentExcessRupees ?? localRoomRentExcess;
-  const roomDeductionAmount =
-    apiEstimate?.roomDeductionRupees ??
-    apiEstimate?.roomRentDeductionRupees ??
-    localRoomDeductionAmount;
-  const consumablesDeduction = apiEstimate?.consumablesDeductionRupees ?? localConsumablesDeduction;
-  const copayDeduction = apiEstimate?.copayDeductionRupees ?? localCopayDeduction;
-  const sumInsuredCapDeduction =
-    apiEstimate?.sumInsuredCapDeductionRupees ?? localSumInsuredCapDeduction;
-  const netApprovedPayout =
-    typeof serverNetRupees === 'number' ? serverNetRupees : localNetApprovedPayout;
-  const totalOutofPocket =
-    apiEstimate?.totalOutOfPocketRupees ??
-    apiEstimate?.outOfPocketRupees ??
-    Math.max(0, Math.round(totalBill - netApprovedPayout));
-  const coveragePercent =
-    apiEstimate?.coveragePercent ??
-    (totalBill > 0 ? Math.round((netApprovedPayout / totalBill) * 100) : 0);
+  const isRoomCapped = hasRoomCap && roomRentCap > 0 && actualRoomRent > roomRentCap;
+  const activeEstimate = hasLiveServerEstimate ? apiEstimate! : localEstimate;
+  const roomRentExcess = activeEstimate.roomRentExcessRupees;
+  const roomDeductionAmount = activeEstimate.roomRentDeductionRupees;
+  const consumablesDeduction = activeEstimate.consumablesDeductionRupees;
+  const deductibleDeduction = activeEstimate.deductibleDeductionRupees;
+  const copayDeduction = activeEstimate.copayDeductionRupees;
+  const sumInsuredCapDeduction = activeEstimate.sumInsuredCapDeductionRupees;
+  const netApprovedPayout = activeEstimate.netApprovedPayoutRupees;
+  const totalOutofPocket = activeEstimate.totalOutOfPocketRupees;
+  const coveragePercent = activeEstimate.coveragePercent;
   const payoutBarPercent = totalBill > 0 ? (netApprovedPayout / totalBill) * 100 : 0;
   const copayBarPercent = totalBill > 0 ? (copayDeduction / totalBill) * 100 : 0;
   const deductionBarPercent = Math.max(0, 100 - payoutBarPercent - copayBarPercent);
@@ -270,7 +229,7 @@ export const PayoutCalculator: React.FC<PayoutCalculatorProps> = ({
                       : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
                   }`}
                 >
-                  {hasRoomCap ? 'No Cap' : 'Uncapped'}
+                  {hasRoomCap ? 'Capped' : 'No Cap'}
                 </button>
               </div>
               <input
@@ -378,12 +337,12 @@ export const PayoutCalculator: React.FC<PayoutCalculatorProps> = ({
             <h3 className="font-semibold text-sm text-slate-900">Settlement Estimate</h3>
             <span
               className={`text-[11px] px-2.5 py-0.5 rounded-full font-medium ${
-                apiEstimate
+                hasLiveServerEstimate
                   ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                   : 'bg-slate-100 text-slate-700'
               }`}
             >
-              {apiEstimate ? 'Live Server Calc' : 'IRDAI Rules'}
+              {hasLiveServerEstimate ? 'Live Server Calc' : 'Local estimate'}
             </span>
           </div>
 
@@ -464,6 +423,13 @@ export const PayoutCalculator: React.FC<PayoutCalculatorProps> = ({
               <div className="flex justify-between items-center py-1 border-b border-slate-100 text-emerald-700">
                 <span>Consumables (Rider Covered)</span>
                 <span className="font-semibold">₹0 deducted</span>
+              </div>
+            )}
+
+            {deductibleDeduction > 0 && (
+              <div className="flex justify-between items-center py-1 border-b border-slate-100 text-amber-700">
+                <span>Deductible Applied</span>
+                <span className="font-semibold">- ₹{deductibleDeduction.toLocaleString('en-IN')}</span>
               </div>
             )}
 

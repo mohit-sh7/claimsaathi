@@ -483,17 +483,18 @@ export const AuditPage: React.FC<AuditPageProps> = ({
         zone,
       }));
 
-  const rawAcceptanceScore = usingSample
+  const effectiveReadinessTier = usingSample
+    ? hasDocument
+      ? 'FIX_FIRST'
+      : 'NOT_READY'
+    : live.auditSummary?.readinessTier ||
+      live.checklist?.readinessTier ||
+      (!hasDocument ? 'NOT_READY' : 'FIX_FIRST');
+  const effectiveReadinessScore = usingSample
     ? 78
-    : live.auditSummary?.acceptancePossibilityPct ??
-      live.checklist?.acceptancePossibilityPct ??
+    : live.auditSummary?.readinessScore ??
+      live.checklist?.readinessScore ??
       0;
-
-  const acceptanceChance =
-    !hasDocument || rawAcceptanceScore <= 0
-      ? 0
-      : Math.min(99, Math.max(0, Math.round(rawAcceptanceScore)));
-  const rejectionChance = 100 - acceptanceChance;
 
   const handleDownloadReport = async () => {
     if (live.claimId && !usingSample) {
@@ -509,7 +510,7 @@ export const AuditPage: React.FC<AuditPageProps> = ({
     const reportLines = [
       `Generated: ${new Date().toLocaleString('en-IN')}`,
       `Audited File: ${displayFileName} (${fileSizeKb} KB)`,
-      `Estimated Acceptance Chance: ${acceptanceChance}% (Rejection Risk: ${rejectionChance}%)`,
+      `Readiness Tier: ${effectiveReadinessTier}`,
       `Checks Reviewed: ${liveFindings.length}`,
       '',
       'INSPECTION FINDINGS:',
@@ -933,12 +934,13 @@ export const AuditPage: React.FC<AuditPageProps> = ({
 
                   {live.scanPhase === 'done' && (
                     <ClaimOutcomeCard
-                      rawAcceptanceScore={acceptanceChance}
-                      acceptanceBand={
-                        live.auditSummary?.acceptanceBand || live.checklist?.acceptanceBand
+                      readinessTier={effectiveReadinessTier}
+                      readinessScore={effectiveReadinessScore}
+                      readinessFactors={
+                        live.auditSummary?.readinessFactors || live.checklist?.readinessFactors
                       }
-                      acceptanceFactors={
-                        live.auditSummary?.acceptanceFactors || live.checklist?.acceptanceFactors
+                      policyRiskAlerts={
+                        live.auditSummary?.policyRiskAlerts || live.checklist?.policyRiskAlerts
                       }
                       docCount={hasDocument ? 1 : 0}
                     />

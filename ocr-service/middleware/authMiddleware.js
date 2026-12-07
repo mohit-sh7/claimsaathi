@@ -12,10 +12,15 @@ function extractToken(req) {
   return match ? match[1].trim() : "";
 }
 
-/** Enforce constant-time shared secret verification when OCR_API_KEY is configured. */
+/** Enforce constant-time shared secret verification; fail-closed in production when OCR_API_KEY is unset. */
 export function requireInternalApiKey(req, res, next) {
   const configured = process.env.OCR_API_KEY?.trim();
-  if (!configured) return next();
+  if (!configured) {
+    if (process.env.NODE_ENV === "production") {
+      return res.status(503).json({ error: "OCR service authentication is not configured." });
+    }
+    return next();
+  }
 
   const provided = extractToken(req);
   if (!provided || !timingSafeEqual(sha256(provided), sha256(configured))) {

@@ -1,0 +1,140 @@
+{
+  "datasetName": "claimsaathi-synthetic-smoke-v1",
+  "datasetType": "SYNTHETIC",
+  "notes": "Synthetic smoke fixtures for CI verification only. Do NOT treat synthetic metrics as real-world clinical accuracy.",
+  "documents": [
+    {
+      "id": "syn-signed-claim-form",
+      "filePath": "docs/signed-claim-form.png",
+      "docType": "claim_form_part_a_b",
+      "coordinateSpace": "normalized",
+      "pages": [
+        {
+          "page": 1,
+          "hasSignature": true,
+          "boxes": [
+            { "x0": 0.55, "y0": 0.765, "x1": 0.8875, "y1": 0.855 }
+          ]
+        }
+      ],
+      "billLines": []
+    },
+    {
+      "id": "syn-unsigned-bill",
+      "filePath": "docs/unsigned-bill.png",
+      "docType": "itemized_bill",
+      "coordinateSpace": "normalized",
+      "pages": [
+        {
+          "page": 1,
+          "hasSignature": false,
+          "boxes": []
+        }
+      ],
+      "billLines": [
+        {
+          "description": "Disposable Examination Gloves (1 Pair)",
+          "isNonPayable": true,
+          "expectedListNumber": 2,
+          "expectedItemName": "Gloves (Examination / Disposable)"
+        },
+        {
+          "description": "Disposable Sryinge 5ml (Typo OCR Line)",
+          "isNonPayable": true,
+          "expectedListNumber": 2,
+          "expectedItemName": "Syringes & Needles (Non-Implant)"
+        },
+        {
+          "description": "Sanitary Napkin Pack",
+          "isNonPayable": true,
+          "expectedListNumber": 1,
+          "expectedItemName": "Sanitary Pad / Napkins"
+        },
+        {
+          "description": "Admission & Registration Charges",
+          "isNonPayable": true,
+          "expectedListNumber": 3,
+          "expectedItemName": "Admission / Registration Charges"
+        },
+        {
+          "description": "Bio-Medical Waste Charges",
+          "isNonPayable": true,
+          "expectedListNumber": 4,
+          "expectedItemName": "Bio-Medical Waste Charges"
+        },
+        {
+          "description": "Visitor Attendant Bed Charges",
+          "isNonPayable": true,
+          "expectedListNumber": 1,
+          "expectedItemName": "Attendant / Visitor Charges"
+        },
+        {
+          "description": "Surgeon Professional Fee (Appendectomy)",
+          "isNonPayable": false,
+          "expectedListNumber": null,
+          "expectedItemName": null
+        },
+        {
+          "description": "ICU Room & Nursing Care (Day 1)",
+          "isNonPayable": false,
+          "expectedListNumber": null,
+          "expectedItemName": null
+        },
+        {
+          "description": "MRI Brain Contrast Scan",
+          "isNonPayable": false,
+          "expectedListNumber": null,
+          "expectedItemName": null
+        },
+        {
+          "description": "Orthopaedic Titanium Locking Plate Implant",
+          "isNonPayable": false,
+          "expectedListNumber": null,
+          "expectedItemName": null
+        },
+        {
+          "description": "Ceftriaxone 1g IV Injection",
+          "isNonPayable": false,
+          "expectedListNumber": null,
+          "expectedItemName": null
+        },
+        {
+          "description": "Dietary Nutritionist Assessment Fee",
+          "isNonPayable": true,
+          "expectedListNumber": 3,
+          "expectedItemName": "Dietitian / Dietary Consultation Fee"
+        }
+      ]
+    },
+    {
+      "id": "syn-stamp-only-receipt",
+      "filePath": "docs/stamp-only-receipt.png",
+      "docType": "payment_receipts",
+      "coordinateSpace": "normalized",
+      "pages": [
+        {
+          "page": 1,
+          "hasSignature": false,
+          "boxes": []
+        }
+      ],
+      "billLines": []
+    },
+    {
+      "id": "syn-signed-discharge",
+      "filePath": "docs/signed-discharge.png",
+      "docType": "discharge_summary",
+      "coordinateSpace": "normalized",
+      "pages": [
+        {
+          "page": 1,
+          "hasSignature": true,
+          "boxes": [
+            { "x0": 0.55, "y0": 0.765, "x1": 0.8875, "y1": 0.855 }
+          ]
+        }
+      ],
+      "billLines": []
+    }
+  ]
+}

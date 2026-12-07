@@ -3,6 +3,7 @@ import {
   ClaimAuditSummaryDto,
   ClaimChecklistResponseDto,
   ClaimDocumentDto,
+  ClaimOutcomeType,
   ClaimTypeCode,
   DocumentCheckItemDto,
   HighlightBoxDto,
@@ -257,6 +258,23 @@ export async function askClaimSaathiAi(
     method: 'POST',
     body: JSON.stringify({ question }),
   });
+}
+
+export async function recordClaimOutcome(
+  claimId: string,
+  payload: {
+    outcome: ClaimOutcomeType;
+    reasonCode?: string | null;
+    submittedAt?: string;
+  }
+): Promise<{ outcome: Record<string, unknown> }> {
+  return apiJson<{ outcome: Record<string, unknown> }>(
+    `/api/claims/${encodeURIComponent(claimId)}/outcome`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
 }
 
 export async function fetchClaimScanHistory(): Promise<SanitizedScanHistoryEntryDto[]> {

@@ -135,8 +135,18 @@ test("securityHeaders and requireInternalApiKey enforce auth, no-store, HTTPS, a
         },
       });
       assert.equal(withHeaderKey.status, 400);
+
+      // Fail-closed in production when OCR_API_KEY is unset
+      process.env.OCR_API_KEY = "";
+      process.env.NODE_ENV = "production";
+      const prodMissingKey = await fetch(`${baseUrl}/api/ocr`, {
+        method: "POST",
+        headers: { "x-forwarded-proto": "https" },
+      });
+      assert.equal(prodMissingKey.status, 503);
     });
   } finally {
+    delete process.env.NODE_ENV;
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;

@@ -3,8 +3,12 @@ import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from "pdf-lib";
 import { prisma } from "../db/prisma";
 import { HttpError } from "../middleware/errorHandler";
 import { computeLiveClaimChecklist, LiveChecklistItem } from "../routes/checklists.routes";
-import { AcceptanceBand, AcceptanceFactor } from "./acceptanceScore.service";
-import { getClaimAcceptanceEvaluation, recomputeClaimAudit } from "./audit.service";
+import {
+  PolicyRiskAlert,
+  ReadinessFactor,
+  ReadinessTier,
+} from "./acceptanceScore.service";
+import { getClaimReadinessEvaluation, recomputeClaimAudit } from "./audit.service";
 import { ChecklistDocRule } from "./classification.service";
 import { formatRupeesAscii, sanitizePdfText, wrapText } from "./pdfText.util";
 
@@ -37,9 +41,10 @@ export interface AuditReportData {
   hospitalName: string | null;
   diagnosis: string | null;
   generatedAt: Date;
-  acceptancePct: number;
-  acceptanceBand: AcceptanceBand | string;
-  acceptanceFactors: AcceptanceFactor[];
+  readinessTier: ReadinessTier | string;
+  readinessScore?: number;
+  readinessFactors: ReadinessFactor[];
+  policyRiskAlerts?: PolicyRiskAlert[];
   readinessPct: number;
   requiredReadyCount: number;
   requiredTotalCount: number;
@@ -62,6 +67,7 @@ export interface AuditReportData {
     description?: string;
     category?: string;
     amountPaise?: number;
+    listNumber?: number;
   }>;
   waitingPeriodAlerts: string[];
   grievanceSummary: string | null;
@@ -270,28 +276,57 @@ export async function buildClaimAuditReportPdf(data: AuditReportData): Promise<B
   if (data.hospitalName) writer.drawKeyValueRow("Hospital Name", data.hospitalName);
   if (data.diagnosis) writer.drawKeyValueRow("Diagnosis", data.diagnosis);
 
-  // 1. Acceptance Possibility & Readiness
-  writer.drawSectionTitle("1. ACCEPTANCE POSSIBILITY & CHECKLIST READINESS");
-  const riskPct = Math.max(0, 100 - Math.round(data.acceptancePct));
-  writer.drawKeyValueRow(
-    "Acceptance Possibility",
-    `${Math.round(data.acceptancePct)}% (${data.acceptanceBand} band | Rejection Risk: ${riskPct}%)`,
-    data.acceptancePct >= 75 ? COLOR_EMERALD : data.acceptancePct >= 50 ? COLOR_AMBER : COLOR_RED
-  );
+  // 1. Readiness Tier & Checklist Completeness
+  writer.drawSectionTitle("1. CLAIM READINESS TIER & CHECKLIST COMPLETENESS");
+  const tierColor =
+    data.readinessTier === "READY"
+      ? COLOR_EMERALD
+      : data.readinessTier === "FIX_FIRST"
+        ? COLOR_AMBER
+        : COLOR_RED;
+  const tierSummary =
+    typeof data.readinessScore === "number"
+      ? `${data.readinessTier} (Checklist/Verification Indicator: ${Math.round(data.readinessScore)}/100)`
+      : `${data.readinessTier}`;
+  writer.drawKeyValueRow("Readiness Tier", tierSummary, tierColor);
   writer.drawKeyValueRow(
     "Checklist Completeness",
     `${data.readinessPct}% (${data.requiredReadyCount} of ${data.requiredTotalCount} required documents ready)`
   );
 
-  if (data.acceptanceFactors.length > 0) {
+  if (data.readinessFactors.length > 0) {
     writer.y -= 3;
-    writer.drawParagraph("Score Breakdown Factors:", { font: writer.bold, size: 9.5, indent: 6 });
-    for (const f of data.acceptanceFactors) {
-      const sign = f.impactPct >= 0 ? `+${f.impactPct}%` : `${f.impactPct}%`;
-      writer.drawParagraph(`- [${sign}] ${f.factor}: ${f.reason}`, {
+    writer.drawParagraph("Blockers & Verification Findings:", { font: writer.bold, size: 9.5, indent: 6 });
+    for (const f of data.readinessFactors) {
+      const sevLabel = f.severity === "blocker" ? "BLOCKER" : "WARNING";
+      writer.drawParagraph(`- [${sevLabel}] ${f.factor}: ${f.reason}`, {
         size: 9,
         indent: 14,
-        color: f.impactPct < 0 ? COLOR_RED : COLOR_EMERALD,
+        color: f.severity === "blocker" ? COLOR_RED : COLOR_AMBER,
+      });
+      if (f.howToFix) {
+        writer.drawParagraph(`Fix: ${f.howToFix}`, {
+          size: 8.5,
+          indent: 22,
+          color: COLOR_MUTED,
+        });
+      }
+    }
+  }
+
+  if (data.policyRiskAlerts && data.policyRiskAlerts.length > 0) {
+    writer.y -= 3;
+    writer.drawParagraph("Policy Admissibility Risk Alerts (Separate from Documentation):", {
+      font: writer.bold,
+      size: 9.2,
+      indent: 6,
+      color: COLOR_AMBER,
+    });
+    for (const r of data.policyRiskAlerts) {
+      writer.drawParagraph(`- ${r.reason} (Action: ${r.howToFix})`, {
+        size: 8.6,
+        indent: 14,
+        color: COLOR_AMBER,
       });
     }
   }
@@ -426,9 +461,15 @@ export async function buildClaimAuditReportPdf(data: AuditReportData): Promise<B
     });
     for (const item of data.nonPayableItems.slice(0, 15)) {
       const label = item.description || item.itemName || "Non-payable item";
+      const listTag =
+        item.listNumber === 0
+          ? " [AI-suggested, verify]"
+          : item.listNumber && item.listNumber > 0
+            ? ` [Annexure I List ${item.listNumber}]`
+            : "";
       const cat = item.category ? ` [${item.category}]` : "";
       const amt = item.amountPaise ? ` - ${formatRupeesAscii(item.amountPaise)}` : "";
-      writer.drawParagraph(`- ${label}${cat}${amt}`, { size: 8.6, indent: 14 });
+      writer.drawParagraph(`- ${label}${cat}${listTag}${amt}`, { size: 8.6, indent: 14 });
     }
   } else {
     writer.drawParagraph("No IRDAI Annexure-I non-payable deductions detected.", {
@@ -534,7 +575,7 @@ export async function generateClaimAuditReportPdf(claimId: string): Promise<Buff
   });
   const requiredDocs = (checklist?.requiredDocsJson as unknown as ChecklistDocRule[]) ?? [];
   const liveChecklist = computeLiveClaimChecklist(requiredDocs, claim.documents);
-  const acceptance = await getClaimAcceptanceEvaluation(claim.id, waitingPeriodAlerts.length);
+  const readiness = await getClaimReadinessEvaluation(claim.id, waitingPeriodAlerts);
 
   const nonPayableRaw = Array.isArray(latestAudit?.nonPayableItemsJson)
     ? (latestAudit.nonPayableItemsJson as Array<{
@@ -575,9 +616,10 @@ export async function generateClaimAuditReportPdf(claimId: string): Promise<Buff
     hospitalName: claim.hospitalName,
     diagnosis: claim.diagnosis,
     generatedAt: new Date(),
-    acceptancePct: acceptance?.acceptancePossibilityPct ?? liveChecklist.acceptancePossibilityPct,
-    acceptanceBand: acceptance?.band ?? liveChecklist.acceptanceBand,
-    acceptanceFactors: acceptance?.factors ?? liveChecklist.acceptanceFactors,
+    readinessTier: readiness?.tier ?? liveChecklist.readinessTier,
+    readinessScore: readiness?.readinessScore ?? liveChecklist.readinessScore,
+    readinessFactors: readiness?.factors ?? liveChecklist.readinessFactors,
+    policyRiskAlerts: readiness?.policyRiskAlerts ?? liveChecklist.policyRiskAlerts,
     readinessPct: liveChecklist.readinessPct,
     requiredReadyCount: liveChecklist.requiredPassed,
     requiredTotalCount: liveChecklist.requiredTotal,

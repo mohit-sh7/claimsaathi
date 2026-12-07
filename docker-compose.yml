@@ -35,8 +35,9 @@ services:
       context: ./ocr-service
     environment:
       PORT: 3000
+      NODE_ENV: production
       OCR_ENABLE_TESTER: "false"
-      OCR_API_KEY: ${OCR_API_KEY:-change-me-shared-ocr-secret}
+      OCR_API_KEY: ${OCR_API_KEY:-change-me-local-docker-ocr-shared-key}
       OCR_INCLUDE_BBOX: "true"
       OCR_ENABLE_GOOGLE_VISION: ${OCR_ENABLE_GOOGLE_VISION:-false}
       OCR_ESCALATE_REVIEW_TO_GOOGLE_VISION: ${OCR_ESCALATE_REVIEW_TO_GOOGLE_VISION:-true}
@@ -84,9 +85,11 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
       DATABASE_URL: postgresql://claimsaathi:${POSTGRES_PASSWORD:-claimsaathi_dev_pw}@postgres:5432/claimsaathi?schema=public
       REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      JWT_SECRET: ${JWT_SECRET:-local-docker-dev-jwt-secret-min-32-chars-override-in-prod}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:-local-docker-otp-hmac-secret-override-in-prod}
+      PREVIEW_TOKEN_SECRET: ${PREVIEW_TOKEN_SECRET:-local-docker-preview-token-secret-override}
       OCR_SERVICE_URL: http://ocr-service:3000
-      OCR_API_KEY: ${OCR_API_KEY:-change-me-shared-ocr-secret}
+      OCR_API_KEY: ${OCR_API_KEY:-change-me-local-docker-ocr-shared-key}
       OCR_REQUEST_TIMEOUT_MS: 180000
       OCR_QUEUE_CONCURRENCY: 1
       OCR_CIRCUIT_THRESHOLD: 3
@@ -96,7 +99,7 @@ services:
       SIGNATURE_CHECK_ENABLED: ${SIGNATURE_CHECK_ENABLED:-true}
       STORAGE_DRIVER: local
       LOCAL_STORAGE_DIR: /app/vault
-      LOCAL_STORAGE_ENC_KEY: ${LOCAL_STORAGE_ENC_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      LOCAL_STORAGE_ENC_KEY: ${LOCAL_STORAGE_ENC_KEY:-a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]

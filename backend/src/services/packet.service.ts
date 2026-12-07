@@ -12,7 +12,7 @@ export interface PacketSourceDoc {
 }
 
 export interface PacketAuditSummary {
-  acceptancePct?: number;
+  readinessTier?: string;
   totalBilledPaise?: bigint | number;
   estimatedPayablePaise?: bigint | number;
   issueCount?: number;
@@ -69,13 +69,10 @@ export async function compileClaimPacketPdf(params: {
       borderColor: rgb(0.75, 0.87, 0.8),
       borderWidth: 0.7,
     });
-    const accLabel =
-      typeof auditSummary.acceptancePct === "number"
-        ? `${Math.round(auditSummary.acceptancePct)}%`
-        : "Pending";
+    const tierLabel = auditSummary.readinessTier ?? "Pending";
     coverPage.drawText(
       sanitizePdfText(
-        `Audit Readiness: ${accLabel}   |   Open Alerts: ${auditSummary.issueCount ?? 0}`
+        `Readiness Tier: ${tierLabel}   |   Open Alerts: ${auditSummary.issueCount ?? 0}`
       ),
       { x: 60, y: nextY - 8, size: 10, font: boldFont, color: rgb(0.02, 0.37, 0.27) }
     );

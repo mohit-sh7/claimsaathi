@@ -1,21 +1,34 @@
 import { CheckStatus, OcrStatus } from "@prisma/client";
 
-export const MAX_ACCEPTANCE_PCT = 99;
+export type ReadinessTier = "READY" | "FIX_FIRST" | "NOT_READY";
+export type FactorSeverity = "blocker" | "warning";
 
-export type AcceptanceBand = "HIGH" | "MODERATE" | "LOW" | "NOT_READY";
-
-export interface AcceptanceFactor {
+export interface ReadinessFactor {
   factor: string;
-  impactPct: number;
+  severity: FactorSeverity;
   reason: string;
+  howToFix: string;
 }
 
-export interface AcceptanceEvaluation {
-  acceptancePossibilityPct: number;
-  maxCapPct: number;
-  band: AcceptanceBand;
-  factors: AcceptanceFactor[];
+export interface PolicyRiskAlert {
+  alert: string;
+  severity: "warning" | "info";
+  reason: string;
+  howToFix: string;
 }
+
+export interface ReadinessEvaluation {
+  tier: ReadinessTier;
+  /** @deprecated Transitional indicator (0-100) for migration compatibility; never represents approval probability. */
+  readinessScore: number;
+  factors: ReadinessFactor[];
+  policyRiskAlerts: PolicyRiskAlert[];
+}
+
+/** @deprecated Use ReadinessTier */
+export type AcceptanceBand = ReadinessTier;
+/** @deprecated Use ReadinessFactor */
+export type AcceptanceFactor = ReadinessFactor;
 
 export interface AcceptanceDocumentInput {
   docType: string;
@@ -26,31 +39,68 @@ export interface AcceptanceDocumentInput {
   checks: Array<{ checkKey: string; status: CheckStatus }>;
 }
 
-export function calculateClaimAcceptancePossibility(params: {
+function buildPolicyRiskAlerts(
+  waitingPeriodAlerts: string[] = [],
+  subLimitAlerts: string[] = []
+): PolicyRiskAlert[] {
+  const alerts: PolicyRiskAlert[] = [];
+  for (const msg of waitingPeriodAlerts) {
+    alerts.push({
+      alert: "waiting_period_or_ped_risk",
+      severity: "warning",
+      reason: msg,
+      howToFix:
+        "Check your policy inception/PED clause; if this was an accidental emergency hospitalization, attach casualty/FIR or emergency admission notes.",
+    });
+  }
+  for (const msg of subLimitAlerts) {
+    alerts.push({
+      alert: "policy_sublimit_risk",
+      severity: "info",
+      reason: msg,
+      howToFix:
+        "Review ailment sub-limits in your policy schedule so expected out-of-pocket deductions are clear before submission.",
+    });
+  }
+  return alerts;
+}
+
+/**
+ * Deterministic pre-submission claim readiness evaluator using hard blockers vs warnings.
+ * Admissibility risks (waiting periods, sub-limits, PED) are returned separately in policyRiskAlerts.
+ */
+export function evaluateClaimReadiness(params: {
   requiredTotal: number;
   missingRequiredCount: number;
   documents: AcceptanceDocumentInput[];
-  waitingPeriodAlertsCount?: number;
-}): AcceptanceEvaluation {
-  const { requiredTotal, missingRequiredCount, documents, waitingPeriodAlertsCount = 0 } = params;
+  waitingPeriodAlerts?: string[];
+  subLimitAlerts?: string[];
+}): ReadinessEvaluation {
+  const {
+    requiredTotal,
+    missingRequiredCount,
+    documents,
+    waitingPeriodAlerts = [],
+    subLimitAlerts = [],
+  } = params;
+
+  const policyRiskAlerts = buildPolicyRiskAlerts(waitingPeriodAlerts, subLimitAlerts);
 
   if (documents.length === 0) {
     return {
-      acceptancePossibilityPct: 0,
-      maxCapPct: MAX_ACCEPTANCE_PCT,
-      band: "NOT_READY",
+      tier: "NOT_READY",
+      readinessScore: 0,
       factors: [
         {
           factor: "no_documents_uploaded",
-          impactPct: -MAX_ACCEPTANCE_PCT,
+          severity: "blocker",
           reason: "No claim documents have been uploaded yet.",
+          howToFix: "Upload at least your discharge summary, final itemized bill, or claim form to begin verification.",
         },
       ],
+      policyRiskAlerts,
     };
   }
-
-  let score = MAX_ACCEPTANCE_PCT;
-  const factors: AcceptanceFactor[] = [];
 
   const completedValidDocs = documents.filter(
     (d) => d.ocrStatus === OcrStatus.COMPLETED && d.docType !== "irrelevant"
@@ -62,20 +112,19 @@ export function calculateClaimAcceptancePossibility(params: {
     (d) => d.ocrStatus === OcrStatus.REUPLOAD_REQUIRED || d.ocrStatus === OcrStatus.FAILED
   );
 
-  // 1. Missing required insurer checklist documents
+  const blockers: ReadinessFactor[] = [];
+  const warnings: ReadinessFactor[] = [];
+
+  // Hard Blocker 1: Missing required insurer checklist documents
   if (requiredTotal > 0 && missingRequiredCount > 0) {
-    const deduction = Math.round((missingRequiredCount / requiredTotal) * 45);
-    if (deduction > 0) {
-      score -= deduction;
-      factors.push({
-        factor: "missing_required_documents",
-        impactPct: -deduction,
-        reason: `${missingRequiredCount} of ${requiredTotal} required insurer document(s) are missing or unverified.`,
-      });
-    }
+    blockers.push({
+      factor: "missing_required_documents",
+      severity: "blocker",
+      reason: `${missingRequiredCount} of ${requiredTotal} required insurer document(s) are missing or unverified.`,
+      howToFix: "Upload clear scans or PDFs for every mandatory document listed in your insurer checklist.",
+    });
   }
 
-  // 2. Signature checks & placeholder detection
   let sigMissingCount = 0;
   let sigUncertainCount = 0;
   let billMismatchCount = 0;
@@ -109,94 +158,91 @@ export function calculateClaimAcceptancePossibility(params: {
     }
   }
 
+  // Hard Blocker 2: Missing or placeholder signatures/stamps
   if (sigMissingCount > 0) {
-    const deduction = Math.min(36, sigMissingCount * 18);
-    score -= deduction;
-    factors.push({
+    blockers.push({
       factor: "missing_or_placeholder_signature",
-      impactPct: -deduction,
+      severity: "blocker",
       reason: `${sigMissingCount} document(s) are missing a verified handwritten signature or contain placeholder text.`,
+      howToFix: "Obtain the treating doctor's signature and official hospital seal on the document, then re-upload.",
     });
   }
 
-  if (sigUncertainCount > 0) {
-    const deduction = Math.min(16, sigUncertainCount * 8);
-    score -= deduction;
-    factors.push({
-      factor: "uncertain_signature",
-      impactPct: -deduction,
-      reason: `${sigUncertainCount} document(s) have low-confidence signatures needing user confirmation.`,
-    });
-  }
-
+  // Hard Blocker 3: Rejected or unreadable files
   if (rejectedDocs.length > 0) {
-    const deduction = Math.min(40, rejectedDocs.length * 20);
-    score -= deduction;
-    factors.push({
+    blockers.push({
       factor: "rejected_or_unreadable_documents",
-      impactPct: -deduction,
+      severity: "blocker",
       reason: `${rejectedDocs.length} uploaded file(s) failed domain or legibility checks and must be re-uploaded.`,
+      howToFix: "Replace rejected or blurry uploads with well-lit, uncropped medical/claim documents.",
+    });
+  }
+
+  // Warnings (never elevate over blockers; adjust position within tier)
+  if (sigUncertainCount > 0) {
+    warnings.push({
+      factor: "uncertain_signature",
+      severity: "warning",
+      reason: `${sigUncertainCount} document(s) have faint or uncertain signature marks needing visual confirmation.`,
+      howToFix: "Inspect the highlighted signature box and either confirm it or upload a sharper scan.",
     });
   }
 
   if (billMismatchCount > 0) {
-    const deduction = Math.min(24, billMismatchCount * 12);
-    score -= deduction;
-    factors.push({
+    warnings.push({
       factor: "bill_total_mismatch",
-      impactPct: -deduction,
-      reason: `${billMismatchCount} bill document(s) have a printed total mismatch against line items.`,
+      severity: "warning",
+      reason: `${billMismatchCount} bill document(s) show a difference between printed grand total and extracted line items.`,
+      howToFix: "Check if discounts, taxes, or a cropped page affected the bill sum before submission.",
     });
   }
 
   if (missingDetailsCount > 0) {
-    const deduction = Math.min(20, missingDetailsCount * 8);
-    score -= deduction;
-    factors.push({
+    warnings.push({
       factor: "missing_claim_details",
-      impactPct: -deduction,
-      reason: `${missingDetailsCount} document(s) are missing required claim/hospital details.`,
-    });
-  }
-
-  if (waitingPeriodAlertsCount > 0) {
-    const deduction = Math.min(44, waitingPeriodAlertsCount * 22);
-    score -= deduction;
-    factors.push({
-      factor: "policy_waiting_period_or_sublimit",
-      impactPct: -deduction,
-      reason: `${waitingPeriodAlertsCount} waiting period or policy sub-limit alert(s) triggered.`,
+      severity: "warning",
+      reason: `${missingDetailsCount} document(s) are missing optional or secondary details flagged in review.`,
+      howToFix: "Verify hospital name, dates, diagnosis, and insurer keywords, then confirm flagged details.",
     });
   }
 
   if (processingDocs.length > 0) {
-    score -= 10;
-    factors.push({
+    warnings.push({
       factor: "ocr_still_processing",
-      impactPct: -10,
-      reason: `${processingDocs.length} document(s) are still being verified.`,
+      severity: "warning",
+      reason: `${processingDocs.length} document(s) are still being verified by OCR.`,
+      howToFix: "Wait a few moments for OCR verification to finish.",
     });
   }
 
-  // If zero valid medical documents completed yet, keep upper bound low (<= 15%)
-  const upperCap = completedValidDocs.length === 0 ? 15 : MAX_ACCEPTANCE_PCT;
-  const bounded = Math.max(5, Math.min(upperCap, score));
+  const factors = [...blockers, ...warnings];
+  let tier: ReadinessTier;
+  let readinessScore: number;
 
-  let band: AcceptanceBand = "LOW";
   if (completedValidDocs.length === 0) {
-    band = "NOT_READY";
-  } else if (bounded >= 80) {
-    band = "HIGH";
-  } else if (bounded >= 50) {
-    band = "MODERATE";
+    tier = "NOT_READY";
+    readinessScore = processingDocs.length > 0 ? 15 : 10;
+  } else if (blockers.length > 0) {
+    const allRequiredMissing = requiredTotal > 0 && missingRequiredCount >= requiredTotal;
+    if (allRequiredMissing || blockers.length >= 3) {
+      tier = "NOT_READY";
+      readinessScore = Math.max(10, 35 - blockers.length * 5 - warnings.length * 3);
+    } else {
+      tier = "FIX_FIRST";
+      readinessScore = Math.max(40, 75 - blockers.length * 10 - warnings.length * 4);
+    }
   } else {
-    band = "LOW";
+    tier = "READY";
+    readinessScore = Math.max(80, 100 - warnings.length * 5);
   }
 
   return {
-    acceptancePossibilityPct: bounded,
-    maxCapPct: MAX_ACCEPTANCE_PCT,
-    band,
+    tier,
+    readinessScore,
     factors,
+    policyRiskAlerts,
   };
 }
+
+/** @deprecated Use evaluateClaimReadiness */
+export const calculateClaimAcceptancePossibility = evaluateClaimReadiness;

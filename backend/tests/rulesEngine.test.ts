@@ -79,3 +79,30 @@ test("runInsuranceRulesEngine computes IRDAI non-payables, proportionate room-re
   assert.equal(result.waitingPeriodAlerts.length, 1);
   assert.equal(result.subLimitAlerts.length, 1);
 });
+
+test("LLM-classified non-payables use listNumber 0 and AI-suggested verify label", () => {
+  const llmMatches = new Map([
+    ["comfort kit fee", { category: "Consumables", reason: "Hospital comfort kit is non-medical" }],
+  ]);
+
+  const result = runInsuranceRulesEngine({
+    lineItems: [
+      {
+        page: 1,
+        description: "Comfort Kit Fee",
+        qty: 1,
+        ratePaise: 150000,
+        amountPaise: 150000,
+        minConfidence: 0.95,
+        rowText: "Comfort Kit Fee | 1500",
+      },
+    ],
+    policy: null,
+    nonPayableRules: [],
+    llmNonPayableMatches: llmMatches,
+  });
+
+  assert.equal(result.nonPayableItems.length, 1);
+  assert.equal(result.nonPayableItems[0].listNumber, 0);
+  assert.match(result.nonPayableItems[0].matchedRule, /AI-suggested, verify/i);
+});

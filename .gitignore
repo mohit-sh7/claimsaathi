@@ -23,6 +23,9 @@ ocr-service/uploads/*
 !ocr-service/uploads/.gitkeep
 ocr-service/processed/*
 !ocr-service/processed/.gitkeep
+eval/real/*
+!eval/real/.gitkeep
+eval/.results-state.json
 tmp/
 
 # Large binary models (>100 MB exceeds GitHub limit)
