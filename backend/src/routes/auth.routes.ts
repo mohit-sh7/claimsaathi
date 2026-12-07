@@ -7,6 +7,7 @@ import { env } from "../config/env";
 import { prisma } from "../db/prisma";
 import { requireAuth, signJwt } from "../middleware/auth";
 import { HttpError } from "../middleware/errorHandler";
+import { verifyFirebaseIdToken } from "../services/firebaseAuth.service";
 import {
   OtpChannel,
   enforceOtpRequestQuota,
@@ -252,6 +253,40 @@ authRouter.post("/reset-password", async (req, res, next) => {
     res.json({
       message: "Password updated successfully.",
       token,
+      user: { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post("/firebase", async (req, res, next) => {
+  try {
+    const body = z
+      .object({
+        idToken: z.string().min(20),
+        name: z.string().trim().min(1).max(100).optional(),
+      })
+      .parse(req.body);
+
+    const firebaseUser = await verifyFirebaseIdToken(body.idToken);
+    let user = await prisma.user.findFirst({ where: { email: firebaseUser.email } });
+    if (!user) {
+      const randomHash = await bcrypt.hash(crypto.randomUUID(), 10);
+      user = await prisma.user.create({
+        data: {
+          email: firebaseUser.email,
+          name: body.name || firebaseUser.name || firebaseUser.email.split("@")[0],
+          passwordHash: randomHash,
+          role: UserRole.PATIENT,
+        },
+      });
+    }
+
+    const token = signJwt({ userId: user.id, role: user.role, name: user.name });
+    res.json({
+      token,
+      authProvider: "firebase",
       user: { id: user.id, name: user.name, email: user.email, phone: user.phone, role: user.role },
     });
   } catch (err) {

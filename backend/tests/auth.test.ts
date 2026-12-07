@@ -2,6 +2,7 @@ process.env.NODE_ENV = "test";
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import jwt from "jsonwebtoken";
@@ -11,6 +12,7 @@ import { DEFAULT_JWT_SECRET, DEFAULT_LOCAL_ENC_KEY, env, validateRuntimeEnv } fr
 import { prisma } from "../src/db/prisma";
 import { signJwt } from "../src/middleware/auth";
 import { createRateLimiter } from "../src/middleware/rateLimit";
+import { verifyFirebaseIdToken } from "../src/services/firebaseAuth.service";
 import { createSignedPreviewUrl } from "../src/services/storage.service";
 import {
   enforceOtpRequestQuota,
@@ -363,6 +365,97 @@ test("POST /api/claims/:claimId/outcome is strictly owner-only (non-owner and ad
     outcomeModel.create = origOutcomeCreate;
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test("verifyFirebaseIdToken validates RS256 signature, project audience/issuer, and email_verified claim", async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString();
+  const projectId = "claimsaathi-test-proj";
+  const kid = "test-kid-1";
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  const validToken = jwt.sign(
+    {
+      sub: "firebase-uid-123",
+      email: "Patient.Gmail@GMAIL.com",
+      email_verified: true,
+      name: "Mohit Sharma",
+      auth_time: nowSec - 10,
+      firebase: { sign_in_provider: "google.com" },
+    },
+    privateKey,
+    {
+      algorithm: "RS256",
+      keyid: kid,
+      audience: projectId,
+      issuer: `https://securetoken.google.com/${projectId}`,
+      expiresIn: 300,
+    }
+  );
+
+  const verified = await verifyFirebaseIdToken(validToken, {
+    projectId,
+    certsOverride: { [kid]: publicPem },
+  });
+  assert.equal(verified.uid, "firebase-uid-123");
+  assert.equal(verified.email, "patient.gmail@gmail.com");
+  assert.equal(verified.name, "Mohit Sharma");
+  assert.equal(verified.signInProvider, "google.com");
+
+  const unverifiedEmailToken = jwt.sign(
+    {
+      sub: "firebase-uid-456",
+      email: "unverified@gmail.com",
+      email_verified: false,
+      auth_time: nowSec - 10,
+    },
+    privateKey,
+    {
+      algorithm: "RS256",
+      keyid: kid,
+      audience: projectId,
+      issuer: `https://securetoken.google.com/${projectId}`,
+      expiresIn: 300,
+    }
+  );
+  await assert.rejects(
+    () =>
+      verifyFirebaseIdToken(unverifiedEmailToken, {
+        projectId,
+        certsOverride: { [kid]: publicPem },
+      }),
+    (err: { status?: number }) => err.status === 401
+  );
+
+  const wrongAudienceToken = jwt.sign(
+    {
+      sub: "firebase-uid-789",
+      email: "patient@gmail.com",
+      email_verified: true,
+      auth_time: nowSec - 10,
+    },
+    privateKey,
+    {
+      algorithm: "RS256",
+      keyid: kid,
+      audience: "other-project",
+      issuer: "https://securetoken.google.com/other-project",
+      expiresIn: 300,
+    }
+  );
+  await assert.rejects(
+    () =>
+      verifyFirebaseIdToken(wrongAudienceToken, {
+        projectId,
+        certsOverride: { [kid]: publicPem },
+      }),
+    (err: { status?: number }) => err.status === 401
+  );
+
+  // Confirm issued app JWT uses typ:"access" cleanly
+  const accessToken = signJwt({ userId: "11111111-1111-4111-8111-111111111111", role: UserRole.PATIENT, name: verified.name });
+  const decoded = jwt.verify(accessToken, env.JWT_SECRET) as { typ?: string };
+  assert.equal(decoded.typ, "access");
 });
 
 

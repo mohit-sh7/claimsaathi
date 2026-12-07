@@ -30,6 +30,9 @@ import { serializeJson } from "../utils/serialize";
 export const claimsRouter = Router();
 
 async function assertClaimAccess(claimId: string, userId: string, role: UserRole) {
+  if (!z.string().uuid().safeParse(claimId).success) {
+    throw new HttpError(404, "Claim not found");
+  }
   const claim = await prisma.claim.findUnique({ where: { id: claimId } });
   if (!claim) throw new HttpError(404, "Claim not found");
   if (role !== UserRole.ADMIN && claim.userId !== userId) {
@@ -734,7 +737,7 @@ claimsRouter.post("/claims/:claimId/qa", async (req, res, next) => {
     const waitingAlerts = Array.isArray(audit?.waitingPeriodAlertsJson)
       ? audit.waitingPeriodAlertsJson.filter((item): item is string => typeof item === "string")
       : [];
-    const readiness = await getClaimReadinessEvaluation(claim.id, waitingAlerts);
+    const readiness = await getClaimReadinessEvaluation(claim.id, waitingAlerts).catch(() => null);
     const requiredDocs = (checklist?.requiredDocsJson as unknown as ChecklistDocRule[]) ?? [];
     const live = computeLiveClaimChecklist(requiredDocs, docs);
 
@@ -750,7 +753,7 @@ claimsRouter.post("/claims/:claimId/qa", async (req, res, next) => {
       );
     }
 
-    if (!geminiReply) {
+    if (!geminiReply || !geminiReply.output.trim()) {
       const missingRequiredLabels = live.items
         .filter((i) => i.required && i.status === "MISSING")
         .map((i) => i.label);

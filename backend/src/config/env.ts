@@ -63,7 +63,7 @@ const envSchema = z.object({
   S3_FORCE_PATH_STYLE: boolFromEnv.default(true),
 
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  GEMINI_MODEL: z.string().default("gemini-2.5-flash-lite"),
 
   ALERT_WEBHOOK_URL: z.string().optional(),
   TWILIO_ACCOUNT_SID: z.string().optional(),
@@ -74,6 +74,7 @@ const envSchema = z.object({
 
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM: z.string().default("ClaimSaathi <onboarding@resend.dev>"),
+  FIREBASE_PROJECT_ID: z.string().optional(),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: boolFromEnv.default(false),

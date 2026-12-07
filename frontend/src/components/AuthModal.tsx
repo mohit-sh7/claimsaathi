@@ -22,6 +22,11 @@ import {
   apiJson,
   saveAuthSession,
 } from '../lib/api';
+import {
+  isFirebaseConfigured,
+  sendFirebaseEmailSignInLink,
+  signInWithGoogleFirebase,
+} from '../lib/firebaseAuth';
 
 export type UserProfile = StoredUserProfile;
 
@@ -533,14 +538,66 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleGoogleSignIn = () => {
+  const handleSendFirebaseEmailLink = async () => {
+    setServerError('');
+    setInfoMessage('');
+    if (!isEmailValid(email)) {
+      setFieldErrors((prev) => ({ ...prev, email: t.errEmail }));
+      return;
+    }
+    setFieldErrors((prev) => ({ ...prev, email: undefined, otp: undefined }));
+    setLoading(true);
+    try {
+      await sendFirebaseEmailSignInLink(email.trim());
+      setInfoMessage(
+        `Firebase sign-in link sent to ${email.trim()}. Open the link in your Gmail inbox on this browser to finish signing in.`
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not send Firebase sign-in link. Use 6-digit OTP or Google Sign-In.';
+      setServerError(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
     setFieldErrors({});
     setServerError('');
+    setInfoMessage('');
+    if (isFirebaseConfigured()) {
+      setLoading(true);
+      try {
+        const fb = await signInWithGoogleFirebase();
+        const res = await apiJson<AuthApiResponse>(
+          '/api/auth/firebase',
+          {
+            method: 'POST',
+            body: JSON.stringify({ idToken: fb.idToken, name: fb.name }),
+          },
+          { skipUnauthorizedCallback: true }
+        );
+        completeAuthSuccess(res, fb.email);
+      } catch (err) {
+        const msg =
+          err instanceof ApiError
+            ? err.message
+            : err instanceof Error
+            ? err.message
+            : 'Google sign-in via Firebase failed.';
+        setServerError(msg);
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     if (IS_DEV) {
       handleFillDemoAccount();
       return;
     }
-    setInfoMessage('Use Mobile OTP or Email sign-in to access your ClaimSaathi account.');
+    setInfoMessage('Configure Firebase Web env vars or use Mobile OTP / Email sign-in.');
   };
 
   return (
@@ -973,6 +1030,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <span>{fieldErrors.email}</span>
                       </p>
                     )}
+
+                    {isFirebaseConfigured() && (
+                      <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-xs">
+                        <span className="text-emerald-950 font-medium">
+                          Gmail without Resend domain limits:
+                        </span>
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() => void handleSendFirebaseEmailLink()}
+                          className="font-semibold text-emerald-800 hover:text-emerald-950 underline cursor-pointer shrink-0"
+                        >
+                          Send Firebase Email Link
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {(otpSent || fieldErrors.otp) && (
@@ -1060,6 +1133,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <AlertCircle className="w-4 h-4 shrink-0" />
                         <span>{fieldErrors.email}</span>
                       </p>
+                    )}
+
+                    {isFirebaseConfigured() && (
+                      <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-emerald-50/70 border border-emerald-200 px-3 py-2 text-xs">
+                        <span className="text-emerald-950 font-medium">
+                          Gmail without Resend domain limits:
+                        </span>
+                        <button
+                          type="button"
+                          disabled={loading}
+                          onClick={() => void handleSendFirebaseEmailLink()}
+                          className="font-semibold text-emerald-800 hover:text-emerald-950 underline cursor-pointer shrink-0"
+                        >
+                          Send Firebase Email Link
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -1294,7 +1383,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <button
               type="button"
               disabled={loading}
-              onClick={handleGoogleSignIn}
+              onClick={() => void handleGoogleSignIn()}
               className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-300 rounded-full text-sm font-semibold text-slate-800 flex items-center justify-center gap-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
