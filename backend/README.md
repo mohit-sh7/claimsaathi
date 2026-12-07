@@ -15,7 +15,7 @@
 
 ---
 
-**ClaimSaathi Backend** powers pre-submission verification for Indian reimbursement and cashless health insurance claims. It orchestrates encrypted medical document uploads, asynchronous OCR inspection (`claimsaathi-ocr`), visual mistake & signature highlight boxes (`0..1` normalized coordinates), deterministic IRDAI Annexure I non-payable & room-rent rules, acceptance probability scoring (capped at 99%), insurer-ordered PDF packet generation, and privacy-preserving scan history logs.
+**ClaimSaathi Backend** powers pre-submission verification for Indian reimbursement and cashless health insurance claims. It orchestrates encrypted medical document uploads, asynchronous OCR inspection (`claimsaathi-ocr`), visual mistake & signature highlight boxes (`0..1` normalized coordinates), deterministic IRDAI Annexure I non-payable & room-rent rules, blocker-capped document readiness tiers (`READY`, `FIX_FIRST`, `NOT_READY`) with separate policy risk alerts, non-PII claim outcome logging, insurer-ordered PDF packet generation, and privacy-preserving scan history logs.
 
 > For a deep dive into database design, worker resilience, and privacy boundaries, see [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
 
@@ -39,12 +39,12 @@
 
 | Area | Highlights |
 | :--- | :--- |
-| **Real Multi-Channel Auth** | JWT authentication (`PATIENT` / `ADMIN`), Email & Password signup/login (`bcrypt`), Indian phone normalization (`+91XXXXXXXXXX`), Phone OTP (Twilio / MSG91 + non-prod `devOtp`), Email OTP (Resend API / Nodemailer SMTP), and OTP-verified Password Reset (`claimsaathi:otp:*` HMAC-SHA256 hashed in Redis, 5-minute TTL, 5-attempt lockout). |
+| **Real Multi-Channel Auth** | JWT authentication (`PATIENT` / `ADMIN`, Zod-validated `typ: "access"`), Firebase Auth (`POST /api/auth/firebase` for Google Sign-In & Passwordless Email Link verified via Google certs), Email & Password signup/login (`bcrypt`), Indian phone normalization (`+91XXXXXXXXXX`), Phone OTP (Twilio / MSG91 + non-prod `devOtp`), Email OTP (Resend API / Nodemailer SMTP), per-target OTP quotas, Redis IP rate limits, and OTP-verified Password Reset (`claimsaathi:otp:*` HMAC-SHA256 hashed in Redis via `OTP_HMAC_SECRET`). |
 | **Encrypted Document Storage** | Local `AES-256-GCM` encrypted-at-rest storage for development and S3 / MinIO `AES256` SSE for production, served exclusively via short-lived ownership-verified preview URLs (`Cache-Control: no-store`). |
 | **Fast Domain Gatekeeper** | Multi-layer relevance check filters out unrelated uploads (food receipts, utility bills, travel tickets, resumes, bank statements, general PDFs) via fast deterministic rules, early OCR pre-screen flags (`domainPrecheck=medical`), and PII-masked Gemini verification with a circuit-breaker cooldown. |
 | **Visual Mistake & Signature Boxes** | Returns normalized `0..1` coordinate overlays + color-coded severity (`#22C55E` / `#F59E0B` / `#EF4444`) for missing signatures (`expectedRegion`), signature placeholders, IRDAI non-payable rows, bill total mismatches, and low-confidence lines. |
 | **Deterministic IRDAI Engine** | Exact integer **paise** arithmetic (never floats inside financial rules) computing IRDAI Annexure I Lists I–IV deductions, proportionate room-rent deductions, waiting period checks, sub-limits, co-pay percentages, and deductibles. |
-| **Acceptance Possibility Score** | Transparent factor-by-factor claim readiness and acceptance probability scoring (`0%` up to a strict `99%` ceiling) across `NOT_READY`, `LOW`, `MODERATE`, and `HIGH` bands. |
+| **Readiness Tiers & Policy Risk Alerts** | Deterministic blocker vs warning claim readiness evaluation (`READY`, `FIX_FIRST`, `NOT_READY`) with actionable fix guidance and separate waiting-period/sub-limit policy risk alerts (`policyRiskAlerts`), plus non-PII outcome tracking (`ClaimOutcome`). |
 | **Resilient Async OCR Worker** | BullMQ (`Redis`) worker with `concurrency=1` per OCR container, exponential retry backoff, and an automatic circuit breaker + delayed deferral queue when `claimsaathi-ocr` restarts. |
 | **Zero-PII Logs & Alert History** | Structured Pino logger redacts Aadhaar, PAN, phone, email, OCR text, and patient names; `GET /api/claims/history` returns operational scan/audit event logs stripped of personal user info; alerts support per-item and bulk read-state tracking (`readAt`). |
 
@@ -78,10 +78,10 @@ Every uploaded bill, discharge summary, prescription, lab report, or claim form 
 2. **Stage 2 — Bill Line-Item Parser (`billParser.service.ts`):**
    - Clusters bounding-box cells by vertical midpoint (`yMid`) sorted left-to-right (`x0`), extracting itemized rows, room rent rates, admission/discharge dates, printed totals, and bill arithmetic mismatches in paise.
 3. **Stage 3 — PII Masking & Optional Semantic Assist (`piiMasker.service.ts`, `llmAssist.service.ts`):**
-   - Reversibly masks Aadhaar, PAN, mobile numbers, emails, patient names, and policy/UHID IDs inside `<UNTRUSTED_OCR_DATA>` delimiters prior to any optional Gemini call. LLM output never performs financial math.
+   - Reversibly masks Aadhaar, PAN, mobile numbers, emails, labelled patient names, dates of birth, labelled addresses, and policy/UHID IDs inside `<UNTRUSTED_OCR_DATA>` delimiters prior to any optional Gemini call. LLM output never performs financial math, and LLM-suggested non-payables are labelled `listNumber: 0` (`AI-suggested, verify`).
 4. **Stage 4 — Signature, Mistake Boxes & IRDAI Rules (`signature.service.ts`, `highlightBoxes.service.ts`, `rulesEngine.service.ts`):**
    - Evaluates signature status (`not_applicable`, `not_checked`, `missing`, `uncertain`, `found`) and generates normalized `0..1` highlight boxes for frontend PDF/image overlays.
-   - Runs integer-paise deductions across IRDAI Annexure I Lists I–IV, room-rent proportionate cuts, co-pay, and deductible rules, then calculates `acceptanceScore.service.ts` (`<= 99%`).
+   - Runs integer-paise deductions across IRDAI Annexure I Lists I–IV, room-rent proportionate cuts, co-pay, and deductible rules, then evaluates blocker-capped readiness tiers (`acceptanceScore.service.ts`) and separates policy admissibility alerts.
 5. **Stage 5 — Packet Assembly & Alerting (`packet.service.ts`, `alert.service.ts`, `audit.service.ts`):**
    - Compiles decrypted claim documents into insurer submission order via `pdf-lib`, recomputes `ClaimAudit`, and writes version-deduplicated `Alert` notifications (`W8`).
 
@@ -193,9 +193,11 @@ docker compose up --build
 | `GET` | `/api/claims/:claimId/documents/:docId/checks` | Signature & mistake highlight boxes (color-coded severity + `0..1` `{ page, x, y, w, h }`). |
 | `GET` | `/api/claims/:claimId/documents/:docId/preview-url` | Generate short-lived signed preview URL (`GET /api/documents/preview?token=...`). |
 | `POST` | `/api/claims/:claimId/documents/:docId/confirm` | Confirm user review on uncertain/flagged document fields and recompute audit. |
-| `GET` | `/api/claims/:claimId/checklist` | Live checklist readiness %, passed/missing/action-required docs, and acceptance probability (`<= 99%`). |
-| `GET` / `POST` | `/api/claims/:claimId/audit` / `/audit/run` | Fetch or recompute `ClaimAudit` totals and acceptance evaluation. |
-| `POST` | `/api/claims/:claimId/qa` | Ask ClaimSaathi AI questions grounded in masked claim OCR context. |
+| `GET` | `/api/claims/:claimId/checklist` | Live checklist completeness %, passed/missing/action-required docs, readiness tier (`READY` / `FIX_FIRST` / `NOT_READY`), factors, and policy risk alerts. |
+| `GET` / `POST` | `/api/claims/:claimId/audit` / `/audit/run` | Fetch or recompute `ClaimAudit` totals, readiness tier evaluation, and policy risk alerts. |
+| `POST` | `/api/claims/:claimId/outcome` | Owner-only recording of real insurer `ClaimOutcome` (`APPROVED` / `QUERIED` / `REJECTED` / `PARTIAL`) with non-PII readiness snapshot. |
+| `POST` | `/api/claims/:claimId/qa` | Ask ClaimSaathi AI questions grounded in masked claim OCR context (with deterministic fallback). |
+| `POST` | `/api/payout-estimate` | Shared server/client payout calculator breakdown (`payoutEstimate.service.ts`). |
 | `GET` | `/api/claims/:claimId/packet` | Download insurer-ordered merged claim PDF packet (`pdf-lib`). |
 
 ### Notifications & Admin (`ADMIN` role)
@@ -256,14 +258,15 @@ npm test
 ```
 
 ### Covered Test Suites (`tests/`)
-- `auth.test.ts` — Phone/email OTP normalization, single-use consumption, 5-attempt lockout, Resend email & Twilio SMS dispatch.
+- `auth.test.ts` — Phone/email OTP normalization, single-use OTP consumption, per-target quotas, Redis rate limiting, Firebase token verification, JWT token confusion regression, owner-only `/outcome`, and Resend/Twilio dispatch.
 - `billParser.test.ts` — Bbox row grouping, paise arithmetic, mismatch flags, hospital name extraction.
-- `checklist.test.ts` — Live checklist readiness % and `<= 99%` acceptance score calculations.
+- `checklist.test.ts` — Live checklist readiness completeness and blocker-capped `READY` / `FIX_FIRST` / `NOT_READY` evaluation.
 - `historyAndNotifications.test.ts` — Zero-PII log sanitization and alert history formatting.
 - `irdai.test.ts` — IRDAI rights catalog & Bank Rate + 2% statutory grievance letter calculations.
-- `llmAssist.test.ts` — Gatekeeper relevance screening & PII redaction prior to Gemini calls.
+- `llmAssist.test.ts` — Gatekeeper relevance screening, prompt-injection isolation, PII redaction prior to Gemini calls, and `/qa` fallback.
 - `ocrResilience.test.ts` — Nullable OCR payloads, NUL-byte sanitization, circuit breaker open/recovery.
-- `packetAndChecks.test.ts` — Signature + mistake highlight box formatting (`0..1`) & encrypted PDF merging.
-- `piiMasker.test.ts` — Reversible redaction of Aadhaar, PAN, phone, email, patient name, and policy IDs.
+- `packetAndChecks.test.ts` — Signature + mistake highlight box formatting (`0..1`), audit PDF reports, & encrypted PDF merging.
+- `payoutEstimate.test.ts` — Contract tests aligning `/api/payout-estimate` with local frontend `PayoutCalculator` math across defaults & edge cases.
+- `piiMasker.test.ts` — Reversible redaction of Aadhaar, PAN, phone, email, patient name, DOB, labelled addresses, and policy IDs.
 - `rulesEngine.test.ts` — IRDAI Annexure I non-payables, proportionate room-rent cuts, and co-pay calculations.
 - `signature.test.ts` — `W1–W7` signature normalization, proximity heuristics, and 5-state classification.
