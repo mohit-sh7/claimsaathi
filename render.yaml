@@ -88,6 +88,8 @@ services:
         value: /tmp/claimsaathi-vault
       - key: SIGNATURE_CHECK_ENABLED
         value: "true"
+      - key: FIREBASE_PROJECT_ID
+        value: claimsaathi-edaa5
       - key: OCR_SERVICE_URL
         fromService:
           type: web
@@ -107,6 +109,14 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      - key: VITE_FIREBASE_API_KEY
+        value: AIzaSyBt-o4jqHHwrzOfcGLYN1vNydCjWUe0k_s
+      - key: VITE_FIREBASE_AUTH_DOMAIN
+        value: claimsaathi-edaa5.firebaseapp.com
+      - key: VITE_FIREBASE_PROJECT_ID
+        value: claimsaathi-edaa5
+      - key: VITE_FIREBASE_APP_ID
+        value: 1:238749594248:web:89fd5fb3ab69fef243e53d
       - key: VITE_API_BASE_URL
         fromService:
           type: web

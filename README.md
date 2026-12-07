@@ -56,7 +56,7 @@ flowchart LR
 
 ## Key Features Across the Stack
 
-- **Real Authentication & Abuse Controls:** Mobile OTP (Twilio / MSG91 / `devOtp` in dev), Email OTP (Resend / SMTP Nodemailer), Email & Password signup/login, and OTP Password Reset with separate `OTP_HMAC_SECRET` HMAC-SHA256 hashed Redis storage (5-minute TTL, 5-attempt lockout), per-target request cooldowns/daily caps, Redis-backed IP rate limiting, Zod-validated `typ: "access"` bearer JWTs, and distinct `PREVIEW_TOKEN_SECRET` preview links.
+- **Real Authentication & Abuse Controls:** Mobile OTP (Twilio / MSG91 / `devOtp` in dev), Email OTP (Resend / SMTP Nodemailer), **Firebase Auth (`POST /api/auth/firebase`: Google Sign-In + Passwordless Email Link for Gmail)**, Email & Password signup/login, and OTP Password Reset with separate `OTP_HMAC_SECRET` HMAC-SHA256 hashed Redis storage (5-minute TTL, 5-attempt lockout), per-target request cooldowns/daily caps, Redis-backed IP rate limiting, Zod-validated `typ: "access"` bearer JWTs, and distinct `PREVIEW_TOKEN_SECRET` preview links.
 - **Persistent Background Scan Experience (`ScanSessionContext`):** Navigating between **Bill Scanner**, **Checklist**, **History Logs**, **Payout Calculator**, or refreshing mid-scan reconnects seamlessly to the running backend BullMQ job.
 - **Fast Domain Pre-Check Gatekeeper:** Unrelated files (food bills, utility invoices, resumes, bank statements) exit early at Page 1 via `domainPrecheck=medical` and deterministic rules before running heavy ONNX signature inference or multi-page OCR.
 - **Visual Mistake & Signature Highlights:** Normalized `0..1` color-coded bounding boxes rendered interactively on images and multi-page PDFs inside `frontend/`.

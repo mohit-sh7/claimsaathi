@@ -7,7 +7,7 @@ This document outlines how `frontend/`, `backend/`, and `ocr-service/` communica
 ## 1. Request & Job Lifecycle
 
 1. **Authentication (`frontend` -> `backend`):**
-   - `AuthModal.tsx` calls `/api/auth/otp-request`, `/api/auth/otp-verify`, `/api/auth/login`, `/api/auth/register`, or `/api/auth/reset-password`.
+   - `AuthModal.tsx` calls `/api/auth/otp-request`, `/api/auth/otp-verify`, `/api/auth/firebase` (Firebase Google Sign-In & Passwordless Email Link verified via Google public X.509 certificates against `FIREBASE_PROJECT_ID`), `/api/auth/login`, `/api/auth/register`, or `/api/auth/reset-password`.
    - OTPs are cryptographically generated (`crypto.randomInt`), stored HMAC-SHA256 hashed in Redis (`claimsaathi:otp:<channel>:<target>`, 300s TTL, 5-attempt lockout) using `OTP_HMAC_SECRET`, gated by per-target cooldown/daily caps and Redis-backed IP rate limiting, and dispatched via Twilio/MSG91 or Resend/SMTP (with non-production `devOtp` fallback).
    - Access JWTs include `typ: "access"` and are runtime-validated with Zod; document preview tokens use `PREVIEW_TOKEN_SECRET` (`typ: "doc_preview"`, `aud: "claimsaathi-preview"`) so preview tokens cannot access `/api/claims/*`.
    - Backend startup (`validateRuntimeEnv`) and `ocr-service` (`requireInternalApiKey`) fail closed in `NODE_ENV=production` when secrets or `OCR_API_KEY` are missing or left on defaults.
