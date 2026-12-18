@@ -50,7 +50,7 @@
   "vars": {
     "NODE_ENV": "production",
     "SIGNATURE_CHECK_ENABLED": "true",
-    "GEMINI_MODEL": "gemini-2.5-flash-lite",
+    "GEMINI_MODEL": "gemini-flash-lite-latest",
     "FIREBASE_PROJECT_ID": "claimsaathi-edaa5",
     "CORS_ORIGIN": "https://claimsaathi-web-mohit.onrender.com,http://localhost:5173",
     "OCR_SERVICE_URL": "https://claimsaathi-ocr-mohit.onrender.com",

@@ -63,7 +63,7 @@ const envSchema = z.object({
   S3_FORCE_PATH_STYLE: boolFromEnv.default(true),
 
   GEMINI_API_KEY: z.string().optional(),
-  GEMINI_MODEL: z.string().default("gemini-2.5-flash-lite"),
+  GEMINI_MODEL: z.string().default("gemini-flash-lite-latest"),
 
   ALERT_WEBHOOK_URL: z.string().optional(),
   TWILIO_ACCOUNT_SID: z.string().optional(),

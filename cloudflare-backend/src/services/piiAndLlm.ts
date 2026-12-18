@@ -91,7 +91,7 @@ export async function callGeminiWithMaskedText(
   timeoutMs = 20_000
 ): Promise<{ output: string; maskedCount: number } | null> {
   const apiKey = (env.GEMINI_API_KEY || "").trim();
-  const model = (env.GEMINI_MODEL || "gemini-2.5-flash-lite").trim();
+  const model = (env.GEMINI_MODEL || "gemini-flash-lite-latest").trim();
   if (!apiKey || !model) return null;
 
   const { maskedText, tokenMap, redactedCount } = maskPii(rawOcrText);
@@ -130,7 +130,7 @@ async function callGeminiJson<T>(
   timeoutMs = 8_000
 ): Promise<{ data: T; tokenMap: Record<string, string> } | null> {
   const apiKey = (env.GEMINI_API_KEY || "").trim();
-  const model = (env.GEMINI_MODEL || "gemini-2.5-flash-lite").trim();
+  const model = (env.GEMINI_MODEL || "gemini-flash-lite-latest").trim();
   if (!apiKey || !rawOcrText.trim()) return null;
 
   const { maskedText, tokenMap } = maskPii(rawOcrText);
