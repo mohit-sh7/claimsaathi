@@ -118,7 +118,4 @@ services:
       - key: VITE_FIREBASE_APP_ID
         value: 1:238749594248:web:89fd5fb3ab69fef243e53d
       - key: VITE_API_BASE_URL
-        fromService:
-          type: web
-          name: claimsaathi-api-mohit
-          envVarKey: RENDER_EXTERNAL_URL
+        value: https://claimsaathi-api.authx-mohit.workers.dev

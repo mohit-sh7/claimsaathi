@@ -36,7 +36,18 @@ Running `docker compose up --build -d` (or `npm run docker:up`) starts all 5 con
 
 ---
 
-## 3. Internal Details Per Package
+## 3. Cloudflare Workers Production Runtime (`cloudflare-backend/`)
+
+In cloud deployment, the Express API/BullMQ layer is shifted to **Cloudflare Workers** (`cloudflare-backend/`):
+
+1. **Hono API + Hyperdrive (`src/index.ts`, `src/lib/db.ts`):** Handles all `/api/*` REST routes and `/health` on edge Workers, querying `claimsaathi-db` on Render via Cloudflare Hyperdrive (`HYPERDRIVE`) with `pg.Client` and caching disabled (`caching.disabled = true`).
+2. **Workers KV (`src/lib/kvStore.ts`):** Replaces Redis for OTP storage (5-minute TTL, HMAC-SHA256 hashed with `OTP_HMAC_SECRET`, 5-attempt lockout), per-target OTP cooldowns/daily caps, and per-IP rate limiting.
+3. **Cloudflare Queues (`src/queues/ocrConsumer.ts`):** Replaces BullMQ for async OCR orchestration against `claimsaathi-ocr-mohit`, retrying with backoff on transient OCR unavailability.
+4. **Encrypted Document Vault (`src/lib/storage.ts`):** Encrypts uploaded documents with WebCrypto AES-256-GCM (`LOCAL_STORAGE_ENC_KEY`) and stores ciphertext payloads in PostgreSQL (`encrypted_objects` table), with optional R2 (`VAULT_R2`) support.
+
+---
+
+## 4. Internal Details Per Package
 
 - **[`backend/docs/ARCHITECTURE.md`](./backend/docs/ARCHITECTURE.md)** — Prisma database tables, BullMQ concurrency/retry policies, PII redaction, and API routes.
 - **[`ocr-service/docs/ARCHITECTURE.md`](./ocr-service/docs/ARCHITECTURE.md)** & **[`ocr-service/docs/SIGNATURE_INTEGRATION.md`](./ocr-service/docs/SIGNATURE_INTEGRATION.md)** — PaddleOCR worker isolation, hybrid PDF native-text extraction, and ONNX signature model contracts.

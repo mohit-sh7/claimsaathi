@@ -5,7 +5,7 @@
 **Pre-Submission Health Insurance Claim Verification, Document OCR & IRDAI Audit Platform**
 
 [![Frontend](https://img.shields.io/badge/Frontend-React_19_%2B_Vite-61DAFB?logo=react&logoColor=000000)](./frontend)
-[![Backend](https://img.shields.io/badge/Backend-Express_%2B_Prisma_%2B_BullMQ-339933?logo=nodedotjs&logoColor=white)](./backend)
+[![Backend](https://img.shields.io/badge/Backend-Cloudflare_Workers_Hono_%2B_Express-F38020?logo=cloudflare&logoColor=white)](./cloudflare-backend)
 [![OCR Service](https://img.shields.io/badge/OCR-PaddleOCR_%2B_ONNX_Signature-FF6F00?logo=python&logoColor=white)](./ocr-service)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](./docker-compose.yml)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)](./docker-compose.yml)
@@ -21,9 +21,10 @@
 
 ```text
 claimsaathi/
-├── frontend/       # React 19 + Vite web app + Nginx proxy Dockerfile (Port 5173)
-├── backend/        # Express + Prisma + PostgreSQL + BullMQ API & worker Dockerfile (Port 4000)
-├── ocr-service/    # Decoupled OCR + ONNX signature detection microservice Dockerfile (Port 3000)
+├── frontend/           # React 19 + Vite web app + Nginx proxy Dockerfile (Port 5173)
+├── cloudflare-backend/ # Hono Cloudflare Workers API + Queues consumer + Hyperdrive + KV backend
+├── backend/            # Express + Prisma + PostgreSQL + BullMQ API & worker Dockerfile (Port 4000)
+├── ocr-service/        # Decoupled OCR + ONNX signature detection microservice Dockerfile (Port 3000)
 ├── eval/           # Signature detection & non-payable accuracy evaluation harness (synthetic smoke + git-ignored real/)
 ├── docs/           # Cross-service technical & privacy architecture docs
 ├── docker-compose.yml  # Full-stack 5-container orchestration (one-command startup)
@@ -33,23 +34,23 @@ claimsaathi/
 
 ```mermaid
 flowchart LR
-    Browser["Web App<br/>frontend/ Nginx (:5173)"] -->|"/api Proxy / REST + JWT"| API["Main Backend<br/>backend/ (:4000)"]
-    API --> PG[("PostgreSQL 16")]
-    API --> Redis[("Redis 7<br/>OTPs + BullMQ")]
-    API --> Vault[("AES-256-GCM Vault<br/>Docker Volume / S3")]
-    API -->|"BullMQ Async Job<br/>domainPrecheck=medical"| OCR["OCR Microservice<br/>ocr-service/ (:3000)"]
-    OCR -->|"PaddleOCR / Tesseract / Vision<br/>+ ONNX Signature"| API
-    API -->|"Redacted Prompts (Email, PAN, Aadhaar, Phone,<br/>Labelled Name/DOB/Address, Policy ID)"| Gemini["Google Gemini API"]
+    Browser["Web App<br/>frontend/ (Render Static / Nginx)"] -->|"/api REST + Bearer JWT"| Worker["Cloudflare Workers API<br/>cloudflare-backend/ (Hono)"]
+    Worker -->|"Hyperdrive"| PG[("PostgreSQL 18<br/>claimsaathi-db + encrypted_objects")]
+    Worker --> KV[("Workers KV<br/>OTPs + Rate Limits")]
+    Worker -->|"Cloudflare Queues<br/>domainPrecheck=medical"| OCR["OCR Microservice<br/>ocr-service/ (Render)"]
+    OCR -->|"PaddleOCR / Tesseract / Vision<br/>+ ONNX Signature"| Worker
+    Worker -->|"Redacted Prompts (Email, PAN, Aadhaar, Phone,<br/>Labelled Name/DOB/Address, Policy ID)"| Gemini["Google Gemini API"]
 ```
 
 ---
 
 ## Services at a Glance
 
-| Service | Tech Stack | Port | Docs |
+| Service | Tech Stack | Port / Endpoint | Docs |
 | :--- | :--- | :--- | :--- |
-| **[`frontend/`](./frontend)** | React 19, TypeScript, Vite 6, Tailwind CSS, `pdfjs-dist`, Motion | `5173` | — |
-| **[`backend/`](./backend)** | Node 22, TypeScript, Express, Prisma ORM, PostgreSQL 16, Redis/BullMQ, `pdf-lib`, Nodemailer | `4000` | [backend/README.md](./backend/README.md) |
+| **[`frontend/`](./frontend)** | React 19, TypeScript, Vite 6, Tailwind CSS, `pdfjs-dist`, Motion | `5173` / Static Site | — |
+| **[`cloudflare-backend/`](./cloudflare-backend)** | Cloudflare Workers, Hono, Hyperdrive (`pg`), Workers KV, Cloudflare Queues, `jose`, `pdf-lib` | `claimsaathi-api.authx-mohit.workers.dev` | [cloudflare-backend/README.md](./cloudflare-backend/README.md) |
+| **[`backend/`](./backend)** | Node 22, TypeScript, Express, Prisma ORM, PostgreSQL 16, Redis/BullMQ, `pdf-lib`, Nodemailer | `4000` (Docker/Local) | [backend/README.md](./backend/README.md) |
 | **[`ocr-service/`](./ocr-service)** | Node 22, Express 5, PaddleOCR, Tesseract, PDFium (`pdf-to-img`), Google Vision fallback, ONNX Signature Model | `3000` | [ocr-service/README.md](./ocr-service/README.md) |
 
 ---
@@ -150,9 +151,10 @@ npm run eval:signature
 npm run eval:nonpayable
 ```
 
-### Cloud Deployment (Render Blueprint)
+### Cloud Deployment (Cloudflare Workers + Render Hybrid)
 
-[`render.yaml`](./render.yaml) provisions the managed cloud topology (`claimsaathi-web-mohit`, `claimsaathi-api-mohit`, `claimsaathi-ocr-mohit`, `claimsaathi-db`, and `claimsaathi-redis`).
+- **API & Async Queue Worker:** [`cloudflare-backend/`](./cloudflare-backend) runs on Cloudflare Workers (`https://claimsaathi-api.authx-mohit.workers.dev`) using **Hyperdrive** (`claimsaathi-hyperdrive`) to connect to `claimsaathi-db` on Render, **Workers KV** (`CLAIMSAATHI_KV`) for OTP/rate-limit state, **Cloudflare Queues** (`claimsaathi-ocr-queue`) for async OCR orchestration, and AES-256-GCM encrypted document blobs in PostgreSQL `encrypted_objects` (or R2 if enabled).
+- **Frontend & OCR Microservice (`render.yaml`):** `claimsaathi-web-mohit` (Render Static Site configured with `VITE_API_BASE_URL=https://claimsaathi-api.authx-mohit.workers.dev`), `claimsaathi-ocr-mohit` (Node + PDFium + signature detection), and `claimsaathi-db` (PostgreSQL).
 
 ---
 

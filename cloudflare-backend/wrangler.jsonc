@@ -1,0 +1,59 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "account_id": "1b76fc72cde0244e0a3c1f6496b2ff70",
+  "name": "claimsaathi-api",
+  "main": "dist/worker.js",
+  "no_bundle": true,
+  "build": {
+    "command": "node build.mjs"
+  },
+  "compatibility_date": "2026-12-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true
+    }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "CLAIMSAATHI_KV",
+      "id": "84bcc491c18c4349905faa49c09ed114"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "OCR_QUEUE",
+        "queue": "claimsaathi-ocr-queue"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "claimsaathi-ocr-queue",
+        "max_batch_size": 1,
+        "max_batch_timeout": 2,
+        "max_retries": 5
+      }
+    ]
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "398ad6a83fc447a78f0c97a4aee1e7d7"
+    }
+  ],
+  "vars": {
+    "NODE_ENV": "production",
+    "SIGNATURE_CHECK_ENABLED": "true",
+    "GEMINI_MODEL": "gemini-2.5-flash-lite",
+    "FIREBASE_PROJECT_ID": "claimsaathi-edaa5",
+    "CORS_ORIGIN": "https://claimsaathi-web-mohit.onrender.com,http://localhost:5173",
+    "OCR_SERVICE_URL": "https://claimsaathi-ocr-mohit.onrender.com",
+    "WORKER_PUBLIC_URL": "https://claimsaathi-api.authx-mohit.workers.dev"
+  }
+}
